@@ -1459,6 +1459,31 @@ class TestTargetGoneWhenItLands(RealHandsTest):
             self.heard(self.alice),
         )
 
+    def test_a_sticky_grenade_can_clamp_onto_the_one_it_goes_to(self):
+        """The real roll, forced to a hit and a stick: the grenade is on
+        Alice's armour, Alice is the only one near it, and Bruce is told
+        nothing."""
+        spider = self.item("spider grenade", is_sticky=True, is_explosive=True)
+        vest = self.item("vest", location=self.alice)
+        self.link(self.bruce, self.alice)
+        self.throw(spider, self.bruce)
+        self.leave(self.bruce)
+        with patch.object(throwing.random, "random", return_value=0.1), \
+             patch("world.combat.utils.get_outermost_armor_at_location",
+                   return_value=vest), \
+             patch("world.combat.utils.calculate_stick_chance",
+                   return_value=100), \
+             patch("world.combat.utils.establish_stick",
+                   return_value=True) as stick:
+            self.land(spider)
+        stick.assert_called_once_with(spider, vest, "chest")
+        self.assertTrue(
+            any("CLAMPING" in line for line in self.heard(self.alice)),
+            self.heard(self.alice),
+        )
+        self.assertEqual(self.heard(self.bruce), [])
+        self.assertEqual(self.near(spider), [self.alice])
+
     def test_the_one_it_goes_to_is_the_flights_target_for_deflection(self):
         """The deflection check reads the flight's target, so that has
         to be the person the grenade now goes to."""
@@ -1493,6 +1518,30 @@ class TestTargetGoneWhenItLands(RealHandsTest):
             self.land(grenade)
         perform.assert_called_once()
         self.assertIs(perform.call_args.args[1], self.alice)
+        self.assertEqual(self.heard(self.bruce), [])
+
+    def test_batted_away_with_no_way_out_it_lands_near_nobody(self):
+        """A deflection by the one it goes to is a deflection like any
+        other. With no exit the grenade stays in the room and lands near
+        nobody, the group included, exactly as when a target who never
+        left deflects it."""
+        grenade = self.item("grenade", is_explosive=True)
+        bat = self.item("bat", location=self.alice)
+        bat.tags.add("weapon", category="type")
+        self.alice.hands = {"right_hand": bat, "left_hand": None}
+        self.link(self.bruce, self.alice)
+        self.link(self.bruce, self.carol)
+        self.throw(grenade, self.bruce)
+        self.leave(self.bruce)
+        with patch("world.combat.utils.roll_stat", return_value=20), \
+             patch("world.combat.throwing.determine_deflection_target",
+                   return_value=False) as nowhere_to_go:
+            self.land(grenade)
+        nowhere_to_go.assert_called_once()
+        self.assertIs(nowhere_to_go.call_args.args[1], self.alice)
+        self.assertEqual(grenade.location, self.room1)
+        self.assertEqual(self.near(grenade), [])
+        self.assertFalse(self.struck(self.alice, grenade))
         self.assertEqual(self.heard(self.bruce), [])
 
     def test_a_deflected_grenade_whose_new_target_walked_away(self):
