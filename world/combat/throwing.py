@@ -278,7 +278,8 @@ def _stand_in_for_absent_target(obj, destination, thrower):
     All of it is decided here, once, from who is standing in the room
     when the object lands. Nothing follows anyone's movement during the
     flight, so people leaving, chasing and coming back while it is in
-    the air cannot leave a stale answer behind.
+    the air cannot leave a stale answer behind. `_keep_only_those_present`
+    is the other half: it runs after the landing.
     """
     noted = obj.ndb.flight_target_group
     group = (
@@ -291,6 +292,24 @@ def _stand_in_for_absent_target(obj, destination, thrower):
     if target is None:
         target = pick_room_target(destination, obj, thrower)
     return target, group
+
+
+def _keep_only_those_present(obj, destination, thrower):
+    """After a landing on a stand-in, take everyone who is not in
+    *destination* off the object's proximity list (#3877).
+
+    The landing copies the links of the person the object went to, and
+    those can still name the target who left. Walking out by an exit
+    wipes both sides of a link; a logout, being dragged out and a link
+    written on one side only do not. So the list is not trusted: it is
+    checked against the room, which is also what keeps the absent target
+    off it whichever way they went.
+    """
+    proximity_list = getattr(obj.ndb, NDB_PROXIMITY_UNIVERSAL, None)
+    if not isinstance(proximity_list, list):
+        return
+    present = _room_characters(destination, exclude=thrower)
+    proximity_list[:] = [who for who in proximity_list if who in present]
 
 
 # ===================================================================
@@ -414,6 +433,7 @@ def complete_flight(obj):
         # it goes to someone else in the room, and the person who left
         # hears nothing more of it (#3877).
         target_group = []
+        absent = None
         if target is not None and getattr(target, "location", None) != destination:
             absent = target
             target, target_group = _stand_in_for_absent_target(
@@ -470,6 +490,8 @@ def complete_flight(obj):
         # (world/gravity.py, #3579); nothing to do here.
         handle_landing(obj, destination, target, thrower,
                        also_near=target_group)
+        if absent is not None:
+            _keep_only_those_present(obj, destination, thrower)
     finally:
         if not deflected:
             _clear_flight_state(obj)
