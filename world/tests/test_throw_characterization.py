@@ -1524,7 +1524,11 @@ class TestTargetGoneWhenItLands(RealHandsTest):
         """A deflection by the one it goes to is a deflection like any
         other. With no exit the grenade stays in the room and lands near
         nobody, the group included, exactly as when a target who never
-        left deflects it."""
+        left deflects it.
+
+        The group is two people and the pick between them is random, so
+        the pick is fixed on Alice, who holds the bat: this test is
+        about what her deflection does, not about who is picked."""
         grenade = self.item("grenade", is_explosive=True)
         bat = self.item("bat", location=self.alice)
         bat.tags.add("weapon", category="type")
@@ -1534,6 +1538,8 @@ class TestTargetGoneWhenItLands(RealHandsTest):
         self.throw(grenade, self.bruce)
         self.leave(self.bruce)
         with patch("world.combat.utils.roll_stat", return_value=20), \
+             patch("world.combat.throwing.pick_room_target",
+                   return_value=self.alice), \
              patch("world.combat.throwing.determine_deflection_target",
                    return_value=False) as nowhere_to_go:
             self.land(grenade)
