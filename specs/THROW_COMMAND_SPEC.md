@@ -179,7 +179,14 @@ visibility. Announcements run origin → flight → destination.
 - **Empty room**: the object lands on the ground with no proximity.
 - **Same-room throw**: lands outside the thrower's proximity unless it lands near someone in the thrower's existing proximity.
 - **Proximity inheritance**: if the chosen character has proximity relationships, the object inherits them. For a grenade, ALL characters in that person's proximity are added to the grenade's proximity.
-- **Target leaves the room during flight**: the object lands where the target was. The "bounces harmlessly off" line is still sent to the target in their new room, a sticky grenade still rolls to hit them there, and the object's proximity list still names them (`handle_landing` in `world/combat/throwing.py`; code defect, no issue).
+- **Target is not in the room when the object lands** (left, was carried out, logged out; `_stand_in_for_absent_target` in `world/combat/throwing.py`): the object goes to someone else in that room exactly as an untargeted throw would, and the person who left reads nothing more of it.
+  - The pick is made first among the people who were linked to the target when the object was thrown and are in the room when it lands. A flight notes them when it starts, because leaving a room wipes a person's links at once.
+  - If none of them can be picked, the pick is made among everyone in the room the thrower can perceive.
+  - Everyone from the target's group who is in the room ends up in the object's proximity, whoever is picked.
+  - The person picked is the flight's target from then on: they read the "toward you" line, the object strikes them (a utility object bounces off, a sticky grenade seeks the most magnetic chest armour among the pool and rolls to stick), and they get the usual chance to deflect a grenade.
+  - The thrower is never picked and never added. With nobody to pick, the object lands on the ground.
+  - All of it is decided once, when the object lands, from who is in the room at that moment. A target who left and came back in time is struck as if they had never moved; someone from the group who followed the target out is not counted, and one who came back is. A deflected grenade is a new flight and notes its new target's group.
+  - Owner, 2026-11-28 (#3877), on a grenade thrown at someone who ducks out of a crowded room: "I think random bystander makes more sense but we should note that if Bruce flee's and has people in proximity before they flee it should use that group of people, right?" Asked whether the object strikes the bystander or only lands near them: "I lean towards strikes too." Shown the rule above: "This aligns. Just make sure it addresses all the weird edge-cases of potential people moving like your Alice chasing him out scenario. It can cascade fast."
 
 ## Combat integration
 
@@ -367,7 +374,6 @@ spec describes the correct intent; do not re-spec around them.
   universal-proximity link, so movement and `retreat` cannot escape a
   **thrown** grenade's blast; `drop` has the same gap. See Grenades.
 - Throwing-weapon discard refusal loop (no issue) — see Throwing weapons.
-- Target leaves the room during flight (no issue) — see Landing and proximity.
 
 ## Decisions
 

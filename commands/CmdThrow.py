@@ -63,8 +63,7 @@ from world.combat.constants import (
 from world.combat.throwing import (
     cancel_flight,
     is_explosive,
-    select_most_magnetic_target_in_room,
-    select_random_target_in_room,
+    pick_room_target,
     start_flight,
 )
 from world.identity_utils import msg_room_identity
@@ -279,7 +278,12 @@ class CmdThrow(Command):
         return True
 
     def determine_destination(self):
-        """Determine destination room and target based on throw type."""
+        """Determine destination room and target based on throw type.
+
+        An untargeted throw into a room lands on whoever
+        `world.combat.throwing.pick_room_target` picks there.
+        """
+        obj = getattr(self, "obj_to_throw", None)
         if self.throw_type == "to_here":
             # Just throw in current room with no specific target
             return self.caller.location, None
@@ -296,7 +300,7 @@ class CmdThrow(Command):
             destination = self.get_destination_room(self.direction)
             if not destination:
                 return None, None
-            return destination, self._pick_room_target(destination)
+            return destination, pick_room_target(destination, obj, self.caller)
 
         elif self.throw_type == "fallback":
             # Use aim state or current room
@@ -304,29 +308,14 @@ class CmdThrow(Command):
             if aim_direction:
                 destination = self.get_destination_room(aim_direction)
                 if destination:
-                    return destination, self._pick_room_target(destination)
+                    return destination, pick_room_target(destination, obj, self.caller)
 
             # Fallback to current room
-            return self.caller.location, self._pick_room_target(self.caller.location)
+            return self.caller.location, pick_room_target(
+                self.caller.location, obj, self.caller
+            )
 
         return None, None
-
-    def _pick_room_target(self, room):
-        """Pick the landing target for an untargeted throw.
-
-        Sticky grenades prefer the most magnetic character in the
-        room; everything else (and sticky with no viable magnetic
-        target) lands near a random occupant.
-        """
-        obj = getattr(self, "obj_to_throw", None)
-        if obj is not None and obj.db.is_sticky:
-            target = select_most_magnetic_target_in_room(
-                room, obj, exclude=self.caller, seen_by=self.caller
-            )
-            if target:
-                return target
-        return select_random_target_in_room(room, exclude=self.caller,
-                                            seen_by=self.caller)
 
     def find_target(self):
         """Find target for 'at' syntax throwing."""

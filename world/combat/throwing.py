@@ -98,19 +98,18 @@ def is_melee_weapon(obj):
 # ===================================================================
 
 
-def select_random_target_in_room(room, exclude=None, seen_by=None):
-    """Select random character in room for proximity assignment.
+def _room_characters(room, exclude=None, seen_by=None, among=None):
+    """The people in *room* a throw may land on.
 
-    ``seen_by`` is the thrower: a person they cannot perceive (hidden
-    from them, `world.perception.can_perceive`) is never where an
-    untargeted throw lands (#3763; owner, 2026-10-24: "The hidden
-    individual should likely be excluded from possible targets").
-    Without it the pool is everyone present, as for a deflection whose
-    thrower is long gone from the room.
+    ``exclude`` is skipped (the thrower). ``seen_by`` is the thrower: a
+    person they cannot perceive (hidden from them,
+    `world.perception.can_perceive`) is never where an untargeted throw
+    lands (#3763; owner, 2026-10-24: "The hidden individual should
+    likely be excluded from possible targets"). Without it the pool is
+    everyone present, as for a deflection whose thrower is long gone
+    from the room. ``among``, when given, narrows the pool to the people
+    in it who are in the room.
     """
-    if not room:
-        return None
-
     # Use typeclass check to distinguish characters (PCs and NPCs)
     # from other objects
     from typeclasses.characters import Character
@@ -119,16 +118,31 @@ def select_random_target_in_room(room, exclude=None, seen_by=None):
         obj for obj in room.contents
         if isinstance(obj, Character) and obj != exclude
     ]
+    if among is not None:
+        characters = [obj for obj in characters if obj in among]
     if seen_by is not None:
         from world.perception import can_perceive
         characters = [obj for obj in characters if can_perceive(seen_by, obj)]
+    return characters
+
+
+def select_random_target_in_room(room, exclude=None, seen_by=None,
+                                 among=None):
+    """Select random character in room for proximity assignment.
+
+    The pool is `_room_characters`.
+    """
+    if not room:
+        return None
+
+    characters = _room_characters(room, exclude, seen_by, among)
     if characters:
         return random.choice(characters)
     return None
 
 
 def select_most_magnetic_target_in_room(room, grenade, exclude=None,
-                                        seen_by=None):
+                                        seen_by=None, among=None):
     """
     Select the most magnetic character in room for sticky grenade
     targeting.
@@ -143,6 +157,7 @@ def select_most_magnetic_target_in_room(room, grenade, exclude=None,
         exclude: Character to skip (typically the thrower)
         seen_by: The thrower; a person they cannot perceive is never
             picked (#3763), as in `select_random_target_in_room`.
+        among: Narrows the pool, as in `_room_characters`.
 
     Returns:
         Character with highest magnetic armor, or None if no valid
@@ -151,19 +166,12 @@ def select_most_magnetic_target_in_room(room, grenade, exclude=None,
     if not room:
         return None
 
-    from typeclasses.characters import Character
     from world.combat.utils import get_outermost_armor_at_location
 
     splattercast = get_splattercast()
 
-    # Get all characters except the excluded one (thrower / triggerer)
-    characters = [
-        obj for obj in room.contents
-        if isinstance(obj, Character) and obj != exclude
-    ]
-    if seen_by is not None:
-        from world.perception import can_perceive
-        characters = [obj for obj in characters if can_perceive(seen_by, obj)]
+    # Everyone except the excluded one (thrower / triggerer)
+    characters = _room_characters(room, exclude, seen_by, among)
     if not characters:
         return None
 
@@ -213,6 +221,78 @@ def select_most_magnetic_target_in_room(room, grenade, exclude=None,
     return best_target
 
 
+def pick_room_target(room, obj, thrower, among=None):
+    """Who a throw at nobody in particular lands on in *room*.
+
+    A sticky grenade goes for the most magnetic chest armour there.
+    Everything else, and a sticky grenade with no armour it can hold
+    to, lands on a random person. Never the thrower, and never anyone
+    the thrower cannot perceive. ``among`` narrows the pool (see
+    `_room_characters`).
+    """
+    if obj is not None and obj.db.is_sticky:
+        target = select_most_magnetic_target_in_room(
+            room, obj, exclude=thrower, seen_by=thrower, among=among
+        )
+        if target:
+            return target
+    return select_random_target_in_room(
+        room, exclude=thrower, seen_by=thrower, among=among
+    )
+
+
+def _linked_to(target, thrower):
+    """Everyone linked to *target* right now, the thrower left out.
+
+    These are the people an object landing on *target* would land near
+    (`assign_landing_proximity` reads the same two lists). A flight
+    notes them when it starts because leaving a room wipes a person's
+    links at once: by the time the object lands, a target who has gone
+    no longer carries them (#3877).
+    """
+    linked = []
+    ndb = getattr(target, "ndb", None)
+    for name in (NDB_PROXIMITY_UNIVERSAL, NDB_PROXIMITY):
+        links = getattr(ndb, name, None)
+        if not isinstance(links, (list, set, frozenset, tuple)):
+            continue
+        for other in links:
+            if (other and other is not target and other != thrower
+                    and other not in linked):
+                linked.append(other)
+    return linked
+
+
+def _stand_in_for_absent_target(obj, destination, thrower):
+    """Who a thrown object lands on when the person it was thrown at is
+    not in the room it lands in (THROW_COMMAND_SPEC, Landing and
+    proximity; #3877).
+
+    Returns ``(target, group)``. *group* is everyone who was linked to
+    the absent target when the object was thrown and is in *destination*
+    now; all of them end up near the object. *target* is picked the way
+    a throw at nobody in particular picks (`pick_room_target`): among
+    *group* first, and among everyone in the room when nobody in the
+    group can be picked. It is None when there is nobody to pick.
+
+    All of it is decided here, once, from who is standing in the room
+    when the object lands. Nothing follows anyone's movement during the
+    flight, so people leaving, chasing and coming back while it is in
+    the air cannot leave a stale answer behind.
+    """
+    noted = obj.ndb.flight_target_group
+    group = (
+        _room_characters(destination, exclude=thrower, among=noted)
+        if noted else []
+    )
+    target = None
+    if group:
+        target = pick_room_target(destination, obj, thrower, among=group)
+    if target is None:
+        target = pick_room_target(destination, obj, thrower)
+    return target, group
+
+
 # ===================================================================
 # Flight lifecycle
 # ===================================================================
@@ -239,6 +319,7 @@ def start_flight(thrower, obj, destination, target):
     obj.ndb.flight_target = target
     obj.ndb.flight_origin = origin
     obj.ndb.flight_thrower = thrower
+    obj.ndb.flight_target_group = _linked_to(target, thrower)
 
     # Start flight timer and store reference for potential cancellation
     obj.ndb.flight_timer = utils.delay(THROW_FLIGHT_TIME, complete_flight, obj)
@@ -271,6 +352,7 @@ def _clear_flight_state(obj):
     for field in (
         "flight_destination",
         "flight_target",
+        "flight_target_group",
         "flight_origin",
         "flight_thrower",
         "flight_timer",
@@ -328,6 +410,19 @@ def complete_flight(obj):
         # Move object to destination
         obj.move_to(destination, quiet=True)  # quiet suppresses auto-messages
 
+        # The person it was thrown at may have left while it flew. Then
+        # it goes to someone else in the room, and the person who left
+        # hears nothing more of it (#3877).
+        target_group = []
+        if target is not None and getattr(target, "location", None) != destination:
+            absent = target
+            target, target_group = _stand_in_for_absent_target(
+                obj, destination, thrower
+            )
+            # The deflection check below reads the flight's target.
+            obj.ndb.flight_target = target
+            splattercast.msg(f"{DEBUG_PREFIX_THROW}_DEBUG: {absent} is not in {destination}; {obj} goes to {target} (group still there: {target_group})")
+
         # Announce arrival based on room relationship
         if destination != origin:
             # Cross-room throw - announce arrival
@@ -373,7 +468,8 @@ def complete_flight(obj):
         # Handle landing and proximity. If `destination` is an air cell
         # the move above already handed the object to the cell's gravity
         # (world/gravity.py, #3579); nothing to do here.
-        handle_landing(obj, destination, target, thrower)
+        handle_landing(obj, destination, target, thrower,
+                       also_near=target_group)
     finally:
         if not deflected:
             _clear_flight_state(obj)
@@ -385,8 +481,12 @@ def complete_flight(obj):
 # ===================================================================
 
 
-def handle_landing(obj, destination, target, thrower):
-    """Handle object landing and proximity assignment."""
+def handle_landing(obj, destination, target, thrower, also_near=()):
+    """Handle object landing and proximity assignment.
+
+    ``also_near`` is the rest of an absent target's group (see
+    `_stand_in_for_absent_target`).
+    """
     splattercast = get_splattercast()
     splattercast.msg(f"{DEBUG_PREFIX_THROW}_DEBUG: handle_landing called - obj: {obj}, destination: {destination}, target: {target}")
 
@@ -415,7 +515,7 @@ def handle_landing(obj, destination, target, thrower):
         showed_interaction = True  # Bounce message already shown
 
     # Assign proximity for universal proximity system
-    assign_landing_proximity(obj, target, thrower)
+    assign_landing_proximity(obj, target, thrower, also_near)
 
     # Handle grenade-specific landing
     if is_explosive(obj):
@@ -559,7 +659,7 @@ def resolve_weapon_hit(weapon, target, thrower):
         )
 
 
-def assign_landing_proximity(obj, target, thrower=None):
+def assign_landing_proximity(obj, target, thrower=None, also_near=()):
     """Assign proximity for universal proximity system."""
     splattercast = get_splattercast()
     splattercast.msg(f"{DEBUG_PREFIX_THROW}_DEBUG: assign_landing_proximity called - obj: {obj}, target: {target}, thrower: {thrower}")
@@ -594,6 +694,12 @@ def assign_landing_proximity(obj, target, thrower=None):
             for character in character_list:
                 if character and character not in proximity_list and character != thrower:
                     proximity_list.append(character)
+
+    # Where the object went to a stand-in for a target who had left, the
+    # rest of that target's group is near it too (#3877).
+    for character in also_near:
+        if character and character not in proximity_list and character != thrower:
+            proximity_list.append(character)
 
     splattercast.msg(f"{DEBUG_PREFIX_THROW}_DEBUG: assign_landing_proximity completed: {proximity_list}")
 
@@ -785,6 +891,7 @@ def determine_deflection_target(grenade, deflector, original_thrower, current_lo
     # Update flight data and restart flight
     grenade.ndb.flight_destination = new_destination
     grenade.ndb.flight_target = new_target
+    grenade.ndb.flight_target_group = _linked_to(new_target, deflector)
     grenade.ndb.flight_origin = current_location
     grenade.ndb.flight_thrower = deflector  # Deflector becomes new "thrower"
 

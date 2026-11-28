@@ -39,12 +39,15 @@ from evennia.utils.test_resources import EvenniaTest
 from world.combat.constants import (
     DB_CHAR,
     DB_GRAPPLED_BY_DBREF,
+    MSG_THROW_ARRIVAL_TARGETED_VICTIM,
+    MSG_THROW_FLIGHT_SAMEROOM_TARGET_VICTIM,
     MSG_THROW_GRAPPLED,
     MSG_THROW_INVALID_DIRECTION,
     MSG_THROW_NO_AIM_CROSS_ROOM,
     MSG_THROW_NO_HANDS,
     MSG_THROW_OBJECT_NOT_FOUND,
     MSG_THROW_OBJECT_NOT_WIELDED,
+    MSG_THROW_UTILITY_BOUNCE_VICTIM,
     MSG_PULL_ALREADY_PULLED,
     MSG_PULL_NO_PIN_REQUIRED,
     MSG_PULL_NOT_EXPLOSIVE,
@@ -53,6 +56,7 @@ from world.combat.constants import (
     NDB_COMBAT_HANDLER,
     NDB_COUNTDOWN_REMAINING,
     NDB_FLYING_OBJECTS,
+    NDB_PROXIMITY,
     NDB_PROXIMITY_UNIVERSAL,
     THROW_FLIGHT_TIME,
 )
@@ -370,13 +374,14 @@ class TestDetermineDestination(TestCase):
         cmd = make_throw_cmd(caller, "rock to north")
         cmd.obj_to_throw = make_obj("rock")
         with patch.object(cmd, "get_destination_room", return_value=adjacent), \
-             patch("commands.CmdThrow.select_random_target_in_room",
+             patch("world.combat.throwing.select_random_target_in_room",
                    return_value=bystander) as mock_pick:
             destination, target = cmd.determine_destination()
         self.assertIs(destination, adjacent)
         self.assertIs(target, bystander)
         mock_pick.assert_called_once_with(adjacent, exclude=caller,
-                                          seen_by=caller)   # #3763
+                                          seen_by=caller,   # #3763
+                                          among=None)
 
     def test_sticky_grenade_prefers_magnetic_target(self):
         caller = make_caller()
@@ -385,7 +390,7 @@ class TestDetermineDestination(TestCase):
         cmd = make_throw_cmd(caller, "spider to north")
         cmd.obj_to_throw = make_obj("spider grenade", is_sticky=True)
         with patch.object(cmd, "get_destination_room", return_value=adjacent), \
-             patch("commands.CmdThrow.select_most_magnetic_target_in_room",
+             patch("world.combat.throwing.select_most_magnetic_target_in_room",
                    return_value=magnetic_victim):
             destination, target = cmd.determine_destination()
         self.assertIs(target, magnetic_victim)
@@ -397,9 +402,9 @@ class TestDetermineDestination(TestCase):
         cmd = make_throw_cmd(caller, "spider to north")
         cmd.obj_to_throw = make_obj("spider grenade", is_sticky=True)
         with patch.object(cmd, "get_destination_room", return_value=adjacent), \
-             patch("commands.CmdThrow.select_most_magnetic_target_in_room",
+             patch("world.combat.throwing.select_most_magnetic_target_in_room",
                    return_value=None), \
-             patch("commands.CmdThrow.select_random_target_in_room",
+             patch("world.combat.throwing.select_random_target_in_room",
                    return_value=random_victim):
             destination, target = cmd.determine_destination()
         self.assertIs(target, random_victim)
@@ -412,7 +417,7 @@ class TestDetermineDestination(TestCase):
         cmd.obj_to_throw = make_obj("rock")
         with patch.object(cmd, "get_destination_room",
                           return_value=aimed_room) as mock_dest, \
-             patch("commands.CmdThrow.select_random_target_in_room",
+             patch("world.combat.throwing.select_random_target_in_room",
                    return_value=None):
             destination, target = cmd.determine_destination()
         mock_dest.assert_called_once_with("north")
@@ -422,7 +427,7 @@ class TestDetermineDestination(TestCase):
         caller = make_caller()
         cmd = make_throw_cmd(caller, "rock")
         cmd.obj_to_throw = make_obj("rock")
-        with patch("commands.CmdThrow.select_random_target_in_room",
+        with patch("world.combat.throwing.select_random_target_in_room",
                    return_value=None):
             destination, target = cmd.determine_destination()
         self.assertIs(destination, caller.location)
@@ -1011,3 +1016,336 @@ class TestCmdCatchRealFlight(RealHandsTest):
             "location", mock_room.call_args.kwargs,
             "catch announce must pass location= (the room= regression)",
         )
+
+
+# ===================================================================
+# The person it was thrown at is gone when it lands (#3877)
+# ===================================================================
+
+
+class TestFlightNotesTheTargetsGroup(TestCase):
+    """Leaving a room wipes a person's links at once, so a flight notes
+    who is linked to its target when it starts."""
+
+    def _start(self, caller, obj, target):
+        with patch("world.combat.throwing.utils.delay",
+                   return_value=MagicMock()):
+            throwing.start_flight(caller, obj, make_room("dest"), target)
+
+    def test_a_flight_notes_who_is_linked_to_its_target(self):
+        caller = make_caller()
+        friend, grappler = MagicMock(), MagicMock()
+        target = MagicMock()
+        target.ndb = Bag(**{
+            NDB_PROXIMITY: {friend, caller},          # the thrower is left out
+            NDB_PROXIMITY_UNIVERSAL: [grappler, friend],
+        })
+        obj = make_obj("rock")
+        self._start(caller, obj, target)
+        self.assertCountEqual(obj.ndb.flight_target_group, [friend, grappler])
+
+    def test_a_flight_at_nobody_notes_nobody(self):
+        caller = make_caller()
+        obj = make_obj("rock")
+        self._start(caller, obj, None)
+        self.assertEqual(obj.ndb.flight_target_group, [])
+
+    def test_a_catch_forgets_the_note(self):
+        caller = make_caller()
+        target = MagicMock()
+        target.ndb = Bag(**{NDB_PROXIMITY: {MagicMock()}})
+        obj = make_obj("rock")
+        self._start(caller, obj, target)
+        self.assertTrue(obj.ndb.flight_target_group)   # control: it was there
+        throwing.cancel_flight(obj)
+        self.assertIsNone(obj.ndb.flight_target_group)
+
+    def test_a_deflected_grenade_notes_its_new_targets_group(self):
+        """A deflection is a new flight at a new person. The note from
+        the first flight must not ride along with it."""
+        origin, dest = make_room("origin"), make_room("dest")
+        thrower = make_caller(room=origin)
+        friend, stale, deflector = MagicMock(), MagicMock(), MagicMock()
+        deflector.ndb = Bag()
+        thrower.ndb = Bag(**{NDB_PROXIMITY: {friend, deflector}})
+        grenade = make_obj("grenade", is_explosive=True)
+        grenade.ndb = Bag(flight_target=deflector, flight_origin=origin,
+                          flight_target_group=[stale])
+        with patch("world.combat.throwing.random") as mock_random, \
+             patch("world.combat.throwing.utils.delay"):
+            mock_random.random.return_value = 0.1   # back at the thrower
+            throwing.determine_deflection_target(
+                grenade, deflector, thrower, dest
+            )
+        self.assertIs(grenade.ndb.flight_target, thrower)
+        self.assertEqual(grenade.ndb.flight_target_group, [friend])
+
+
+class TestTargetGoneWhenItLands(RealHandsTest):
+    """THROW_COMMAND_SPEC, Landing and proximity: a thrown object whose
+    target is not in the room when it lands goes to someone else there,
+    the absent target's own group first.
+
+    Real rooms and people, because who is "in the room" is read from the
+    room's contents and a mock room has none. Every case is staged the
+    same way: the throw starts, people move, the landing runs. The
+    thrower is ``char2``; the cast is Bruce (the target), Alice and
+    Carol.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.thrower = self.caller
+        self.char1.location = self.room2    # the room holds only the cast
+        self.bruce = self.person("Bruce")
+        self.alice = self.person("Alice")
+        self.carol = self.person("Carol")
+
+    def person(self, key, room=None):
+        who = create_object("typeclasses.characters.Character", key=key,
+                            location=room or self.room1)
+        who.msg = MagicMock()
+        return who
+
+    def link(self, one, other):
+        """Put two people in a fight with each other: the link that
+        advance, charge and grapple write."""
+        for a, b in ((one, other), (other, one)):
+            links = getattr(a.ndb, NDB_PROXIMITY, None)
+            if not isinstance(links, set):
+                links = set()
+                setattr(a.ndb, NDB_PROXIMITY, links)
+            links.add(b)
+
+    def leave(self, who, room=None):
+        """Walk out the way an exit does it: the links go at once."""
+        for other in list(getattr(who.ndb, NDB_PROXIMITY, None) or ()):
+            getattr(other.ndb, NDB_PROXIMITY).discard(who)
+        setattr(who.ndb, NDB_PROXIMITY, set())
+        who.location = room or self.room2
+
+    def throw(self, obj, target, destination=None):
+        with patch("world.combat.throwing.utils.delay",
+                   return_value=MagicMock()):
+            throwing.start_flight(
+                self.thrower, obj, destination or target.location, target
+            )
+
+    def land(self, obj):
+        with patch("world.combat.throwing.msg_room_identity"):
+            throwing.complete_flight(obj)
+
+    def heard(self, who):
+        return [str(c.args[0]) for c in who.msg.call_args_list if c.args]
+
+    def near(self, obj):
+        return list(getattr(obj.ndb, NDB_PROXIMITY_UNIVERSAL, None) or [])
+
+    BOUNCE = MSG_THROW_UTILITY_BOUNCE_VICTIM
+
+    # -- the control: nothing changes for a target who stayed ----------
+
+    def test_a_target_who_stayed_is_struck_as_before(self):
+        rock = self.item("rock")
+        self.link(self.bruce, self.alice)
+        self.throw(rock, self.bruce)
+        self.land(rock)
+        self.assertIn(self.BOUNCE.format(object="rock"), self.heard(self.bruce))
+        self.assertEqual(self.heard(self.alice), [])
+        self.assertEqual(self.heard(self.carol), [])
+
+    # -- the one who left ----------------------------------------------
+
+    def test_the_one_who_left_hears_nothing_of_it(self):
+        rock = self.item("rock")
+        self.throw(rock, self.bruce)
+        self.leave(self.bruce)
+        self.land(rock)
+        self.assertEqual(self.heard(self.bruce), [])
+        self.assertNotIn(self.bruce, self.near(rock))
+        self.assertEqual(rock.location, self.room1)
+
+    def test_a_target_who_logged_out_counts_as_gone(self):
+        rock = self.item("rock")
+        self.link(self.bruce, self.alice)
+        self.throw(rock, self.bruce)
+        self.leave(self.bruce)
+        self.bruce.location = None
+        self.land(rock)
+        self.assertEqual(self.heard(self.bruce), [])
+        self.assertIn(self.BOUNCE.format(object="rock"), self.heard(self.alice))
+
+    def test_a_target_who_came_back_in_time_is_struck(self):
+        rock = self.item("rock")
+        self.link(self.bruce, self.alice)
+        self.throw(rock, self.bruce)
+        self.leave(self.bruce)
+        self.bruce.location = self.room1
+        self.land(rock)
+        self.assertIn(self.BOUNCE.format(object="rock"), self.heard(self.bruce))
+        self.assertEqual(self.heard(self.alice), [])
+
+    # -- who it goes to ------------------------------------------------
+
+    def test_it_goes_to_the_group_the_target_left_behind(self):
+        """Bruce flees a fight with Alice. Carol is in the room and was
+        never in it. With a group of one there is nothing random about
+        it: Alice, and never Carol."""
+        rock = self.item("rock")
+        self.link(self.bruce, self.alice)
+        self.throw(rock, self.bruce)
+        self.leave(self.bruce)
+        self.land(rock)
+        self.assertIn(self.BOUNCE.format(object="rock"), self.heard(self.alice))
+        self.assertIn(
+            MSG_THROW_FLIGHT_SAMEROOM_TARGET_VICTIM.format(object="rock"),
+            self.heard(self.alice),
+        )
+        self.assertEqual(self.heard(self.carol), [])
+
+    def test_the_whole_group_left_behind_is_near_a_grenade(self):
+        """Alice and Carol were both fighting Bruce and not each other.
+        One of them is struck; both are near it. A fourth person who was
+        in the room and not in the fight is not."""
+        dave = self.person("Dave")
+        grenade = self.item("grenade", is_explosive=True)
+        self.link(self.bruce, self.alice)
+        self.link(self.bruce, self.carol)
+        self.throw(grenade, self.bruce)
+        self.leave(self.bruce)
+        self.land(grenade)
+        self.assertCountEqual(self.near(grenade), [self.alice, self.carol])
+        struck = [who for who in (self.alice, self.carol, dave)
+                  if self.BOUNCE.format(object="grenade") in self.heard(who)]
+        self.assertEqual(len(struck), 1)
+        self.assertIn(struck[0], (self.alice, self.carol))
+
+    def test_someone_who_chased_the_target_out_is_not_counted(self):
+        grenade = self.item("grenade", is_explosive=True)
+        self.link(self.bruce, self.alice)
+        self.link(self.bruce, self.carol)
+        self.throw(grenade, self.bruce)
+        self.leave(self.bruce)
+        self.leave(self.alice)
+        self.land(grenade)
+        self.assertEqual(self.near(grenade), [self.carol])
+        self.assertIn(self.BOUNCE.format(object="grenade"), self.heard(self.carol))
+        self.assertEqual(self.heard(self.alice), [])
+
+    def test_someone_who_chased_out_and_came_back_is_counted(self):
+        """Alice's own links were wiped when she walked out. She is back
+        in the room when it lands, and she was in Bruce's group when it
+        was thrown: it is hers, not Carol's, who was never in the fight."""
+        rock = self.item("rock")
+        self.link(self.bruce, self.alice)
+        self.throw(rock, self.bruce)
+        self.leave(self.bruce)
+        self.leave(self.alice)
+        self.alice.location = self.room1
+        self.land(rock)
+        self.assertIn(self.BOUNCE.format(object="rock"), self.heard(self.alice))
+        self.assertEqual(self.heard(self.carol), [])
+
+    def test_with_no_group_left_it_goes_to_anyone_the_thrower_can_see(self):
+        rock = self.item("rock")
+        self.link(self.bruce, self.alice)
+        self.throw(rock, self.bruce)
+        self.leave(self.bruce)
+        self.leave(self.alice)
+        self.land(rock)
+        self.assertIn(self.BOUNCE.format(object="rock"), self.heard(self.carol))
+
+    def test_a_bystander_hidden_from_the_thrower_is_never_picked(self):
+        rock = self.item("rock")
+        self.leave(self.alice)
+        self.throw(rock, self.bruce)
+        self.leave(self.bruce)
+        with patch("world.perception.can_perceive",
+                   side_effect=lambda looker, who: who is not self.carol):
+            self.land(rock)
+        self.assertEqual(self.heard(self.carol), [])
+        self.assertEqual(self.near(rock), [])
+        self.assertEqual(rock.location, self.room1)
+
+    def test_a_hidden_member_of_the_group_is_not_struck_but_is_near_it(self):
+        """Nobody can be picked, so nothing strikes anyone. Carol was in
+        the fight and is standing where it lands: she is near it, as she
+        would have been had Bruce stayed."""
+        grenade = self.item("grenade", is_explosive=True)
+        self.leave(self.alice)
+        self.link(self.bruce, self.carol)
+        self.throw(grenade, self.bruce)
+        self.leave(self.bruce)
+        with patch("world.perception.can_perceive",
+                   side_effect=lambda looker, who: who is not self.carol):
+            self.land(grenade)
+        self.assertNotIn(self.BOUNCE.format(object="grenade"),
+                         self.heard(self.carol))
+        self.assertEqual(self.near(grenade), [self.carol])
+
+    def test_the_thrower_is_never_the_one_it_goes_to(self):
+        """The thrower was the only one fighting Bruce, and nobody else
+        is in the room."""
+        grenade = self.item("grenade", is_explosive=True)
+        self.leave(self.alice)
+        self.leave(self.carol)
+        self.link(self.bruce, self.thrower)
+        self.throw(grenade, self.bruce)
+        self.leave(self.bruce)
+        self.land(grenade)
+        self.assertNotIn(self.BOUNCE.format(object="grenade"),
+                         self.heard(self.thrower))
+        self.assertEqual(self.near(grenade), [])
+
+    def test_through_a_doorway_it_goes_to_the_group_in_the_far_room(self):
+        """Thrown from one room at Bruce in the next. Bruce walks into
+        the thrower's room; Alice, who was fighting him, is still in the
+        room it lands in."""
+        rock = self.item("rock")
+        self.bruce.location = self.room2
+        self.alice.location = self.room2
+        self.link(self.bruce, self.alice)
+        self.throw(rock, self.bruce)            # flies to room2
+        self.leave(self.bruce, self.room1)
+        self.land(rock)
+        self.assertEqual(rock.location, self.room2)
+        self.assertEqual(self.heard(self.bruce), [])
+        self.assertIn(
+            MSG_THROW_ARRIVAL_TARGETED_VICTIM.format(
+                object="rock", direction="somewhere"),
+            self.heard(self.alice),
+        )
+        self.assertIn(self.BOUNCE.format(object="rock"), self.heard(self.alice))
+
+    # -- grenades ------------------------------------------------------
+
+    def test_a_sticky_grenade_seeks_metal_among_the_group(self):
+        spider = self.item("spider grenade", is_sticky=True, is_explosive=True)
+        self.link(self.bruce, self.alice)
+        self.throw(spider, self.bruce)
+        self.leave(self.bruce)
+        with patch("world.combat.throwing.select_most_magnetic_target_in_room",
+                   return_value=None) as magnetic, \
+             patch("world.combat.throwing.resolve_weapon_hit") as hit:
+            self.land(spider)
+        self.assertEqual(magnetic.call_args_list[0].kwargs["among"],
+                         [self.alice])
+        hit.assert_called_once_with(spider, self.alice, self.thrower)
+
+    def test_the_one_it_goes_to_gets_the_chance_to_deflect(self):
+        """The deflection check reads the flight's target, so that has
+        to be the person the grenade now goes to."""
+        grenade = self.item("grenade", is_explosive=True)
+        self.link(self.bruce, self.alice)
+        self.throw(grenade, self.bruce)
+        self.leave(self.bruce)
+        seen = []
+
+        def deflection(obj, destination, thrower):
+            seen.append(obj.ndb.flight_target)
+            return False
+
+        with patch("world.combat.throwing.check_grenade_deflection",
+                   side_effect=deflection):
+            self.land(grenade)
+        self.assertEqual(seen, [self.alice])
