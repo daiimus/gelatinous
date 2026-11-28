@@ -163,26 +163,24 @@ checked. Do not hold a pull request waiting for the owner to review its code.
 
 ## No project board
 
-The labels above are the whole record of what an issue is and why it is not
-moving. The GitHub project board (*Gelatinous Roadmap*) is not used: nothing
-is added to it, read from it or kept in step with it, and it is left as it
-stands.
+Issues and their labels are the whole record of the work: what each issue is
+and why it is not moving. There is no project board. The one this project
+had (*Gelatinous Roadmap*) repeated the labels, fell well behind them, and
+was deleted on 2026-11-28 (#3944).
 
-Owner, 2026-11-28 (#3944), told that the board had fallen well behind the
-issue list and asked whether he looks at it: "I don't look at the board. The
-board and most of the thing we use to organize this project are for you."
-Until then this file described the board's Status, Effort and Roadmap phase
-fields as the execution pipeline.
+Owner, 2026-11-28, told that the board was not helping the work and asked
+whether to delete it: "Nuke it. As long as w'ere tracking thing with issues -
+we are solid."
 
-What the board was for is done with the labels:
+What the board was for is done with the issues:
 
-- **A sitting** is a filter on them:
+- **A sitting** is a filter on the labels:
   `gh issue list --label "type: defect" --label "area: souls"`.
 - **What can be picked up without asking anything** is an open issue with no
   `status:` label whose type is not `design` or `question`. It still waits
   for its go (see Rulings above).
-- **A roadmap phase and its issue** are tied in the roadmap itself, which
-  names the issue number beside the phase (see Anti-drift below).
+- **An issue that is a roadmap phase** says so in its text, naming the
+  roadmap and the phase (see Anti-drift below).
 
 ## Anti-drift: the one rule that would have caught the last three
 
