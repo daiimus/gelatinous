@@ -161,29 +161,26 @@ checked. Do not hold a pull request waiting for the owner to review its code.
 - A report on a batch of work says what it did not touch, so that silence is
   never read as "checked".
 
-## The board
+## No project board
 
-**https://github.com/users/daiimus/projects/1** — *Gelatinous Roadmap*.
+Issues and their labels are the whole record of the work: what each issue is
+and why it is not moving. There is no project board. The one this project
+had (*Gelatinous Roadmap*) repeated the labels, fell well behind them, and
+was deleted on 2026-11-28 (#3944).
 
-Fields, and what each is for:
+Owner, 2026-11-28, told that the board was not helping the work and asked
+whether to delete it: "Nuke it. As long as w'ere tracking thing with issues -
+we are solid."
 
-| field | values | why it exists |
-|---|---|---|
-| **Status** | Untriaged · Needs decision · Parked · Blocked · Ready · In progress · Done | the execution pipeline. `Ready` is the one that matters — decided *and* scoped, so it can be picked up without asking anything. |
-| **Effort** | S · M · L · XL | unset by default; fill in when scoping, not when filing. |
-| **Roadmap phase** | free text | the link back to a spec phase. This is the anti-drift hook below. |
+What the board was for is done with the issues:
 
-Area and work type are not board fields. They are the `area:` and `type:`
-labels, which the board shows in its Labels column; "show me defects in
-souls" is a filter on those labels, and it is the query that turns a backlog
-into a sitting. (Owner, 2026-11-18, asked whether to add the two fields to
-the board or drop them from this table: "Your recommendation is fine." The
-recommendation was to drop them.)
-
-The Status field runs parallel to the `status:` labels, because labels are
-what you see from the CLI and the issue list, and the field is what you see
-on the board. Labels are the source of truth; if they disagree, the labels
-win.
+- **A sitting** is a filter on the labels:
+  `gh issue list --label "type: defect" --label "area: souls"`.
+- **What can be picked up without asking anything** is an open issue with no
+  `status:` label whose type is not `design` or `question`. It still waits
+  for its go (see Rulings above).
+- **An issue that is a roadmap phase** says so in its text, naming the
+  roadmap and the phase (see Anti-drift below).
 
 ## Anti-drift: the one rule that would have caught the last three
 
