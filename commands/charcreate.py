@@ -674,15 +674,17 @@ def create_flash_clone(account, old_character):
         # is archived, dead or wearing another uid is not the one paid for.
         if char.is_archived or char.is_dead() or char.sleeve_uid != record["uid"]:
             raise RuntimeError("flash clone did not verify")
+
+        # An ordinary record is spent by this return; a standing one is
+        # re-issued in the new body's name, so the next death is covered
+        # too. Inside the undo: if the re-issue itself fails, the caller
+        # is told no clone was made, and that has to be true (#3932).
+        renew_perpetual(record, char)
     except Exception:
         if char is not None:
             _discard_unfinished_sleeve(account, char)
         restore_policy(record)
         raise
-
-    # An ordinary record is spent by this return; a standing one is
-    # re-issued in the new body's name, so the next death is covered too.
-    renew_perpetual(record, char)
 
     return char
 
@@ -773,6 +775,22 @@ def _has_its_sleeve_already(caller):
     return bool(caller.check_available_slots()) and bool(caller.active_sleeves)
 
 
+def _menu_session(caller):
+    """
+    The session this account's menu is talking to.
+
+    EvMenu notes the session behind each line of input on the menu
+    (`CmdEvMenuNode`), so with two connections on one account this is the
+    one that typed. Falls back to the account's first session, and to
+    None when nobody is connected.
+    """
+    connected = caller.sessions.all()
+    session = getattr(caller.ndb._evmenu, "_session", None)
+    if session is not None and session in connected:
+        return session
+    return connected[0] if connected else None
+
+
 def already_decanted(caller, raw_string, **kwargs):
     """
     End the menu for an account that already has its living sleeve, and
@@ -791,22 +809,24 @@ def already_decanted(caller, raw_string, **kwargs):
     leaves the session connected.
     """
     sleeves = caller.active_sleeves
-    sessions = caller.sessions.all()
+    session = _menu_session(caller)
     _cleanup_charcreate_ndb(caller)
+    # With a living sleeve there is nothing left to respawn from, as after
+    # any finished respawn. The next death sets it again.
+    caller.db.last_character = None
 
     if len(sleeves) != 1:
         # More than one (staff): the list a login shows, not a guess.
         caller.msg("|yYou already have living sleeves.|n")
-        caller.msg(caller.at_look(target=sleeves,
-                                  session=sessions[0] if sessions else None))
+        caller.msg(caller.at_look(target=sleeves, session=session))
         return None
 
     char = sleeves[0]
     caller.msg(f"|yA sleeve has already been decanted for you: |c{char.key}|y. "
                f"Transferring consciousness.|n")
-    if sessions:
+    if session is not None:
         try:
-            caller.puppet_object(sessions[0], char)
+            caller.puppet_object(session, char)
         except Exception as e:  # noqa: BLE001 — they keep the sleeve either way
             caller.msg("|yReconnect to wake in it.|n")
             from world.combat.debug import get_splattercast

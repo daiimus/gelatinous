@@ -17,8 +17,10 @@ What is pinned here:
   new name returns to the confirmation with every other choice kept.
 * **The account already has its living sleeve** (made on the website while
   the telnet menu sat open; owner ruling 2026-11-29): the menu says so,
-  closes, and wakes them in it. The same when the sleeve was made by this
-  step and a later one failed.
+  closes, and wakes them in it, in the session that typed. The same when
+  the sleeve was made by this step and a later one failed.
+* **A flash clone is all or nothing**, the re-issue of a standing record
+  included: if that fails, no clone is left and the record is back on file.
 * **`_respawn_process_choice` always names a node.** A None from a
   goto-callable re-runs the node EvMenu last ran, and after a failed
   decant that node is the decant, so a stray key would have run it again.
@@ -38,7 +40,7 @@ from evennia.objects.models import ObjectDB
 from evennia.utils.test_resources import EvenniaTest
 
 from commands import charcreate
-from world.insurance import restore_policy, void_policy
+from world.insurance import policy_for, restore_policy, void_policy
 
 
 def _template(first="Ilse", last="Varga"):
@@ -110,10 +112,13 @@ class _RespawnDoor(_Door):
             'templates': [_template(), _template("Mara", "Quill"),
                           _template("Odile", "Brandt")]}
 
-    def insure(self):
-        restore_policy({"uid": self.old.sleeve_uid, "buyer_dbref": self.old.id,
-                        "bought_at": 0, "buyer_key": self.old.key,
-                        "blueprint_key": None, "account_id": None})
+    def insure(self, perpetual=False):
+        record = {"uid": self.old.sleeve_uid, "buyer_dbref": self.old.id,
+                  "bought_at": 0, "buyer_key": self.old.key,
+                  "blueprint_key": None, "account_id": None}
+        if perpetual:
+            record["perpetual"] = True
+        restore_policy(record)
 
     def pick(self, index=0):
         data = self.account.ndb.charcreate_data
@@ -154,6 +159,18 @@ class TheRespawnChoiceComesBack(_RespawnDoor):
         self.assertTrue(self.heard("Error creating flash clone"), self.seen)
         self.assertEqual(self.bodies_named("Jorge Jackson II"), 1, "a second body was made")
         self.assertEqual(list(self.account.active_sleeves), [])
+
+    def test_a_clone_whose_record_cannot_be_reissued_is_not_left_behind(self):
+        # The node tells the player no clone was made; that has to be true.
+        self.insure(perpetual=True)
+        with mock.patch("world.insurance.renew_perpetual",
+                        side_effect=RuntimeError("boom")) as renew:
+            ret = charcreate.respawn_flash_clone(self.account, "")
+        self.assertEqual(renew.call_count, 1, "harness: the re-issue was never reached")
+        self.assertTrue(_is_node(ret), "the node returned %r, which closes the menu" % (ret,))
+        self.assertEqual(self.bodies_named("Jorge Jackson II"), 0, "the clone was left behind")
+        self.assertEqual(list(self.account.active_sleeves), [])
+        self.assertIsNotNone(policy_for(self.old.sleeve_uid), "the record was not put back")
 
     def test_control_a_clone_whose_name_is_free_is_made(self):
         self.insure()
@@ -251,6 +268,31 @@ class TheAccountAlreadyHasItsSleeve(_RespawnDoor):
         self.assertTrue(self.heard("Web Made I"), self.seen)
         self.puppet.assert_called_once_with(self.session, body)
         self.assertIsNone(self.account.ndb.charcreate_data)
+
+    def test_the_session_that_typed_is_the_one_woken(self):
+        body = self.living_sleeve()
+        earlier = object()                     # another connection, older
+        self.account.ndb._evmenu = mock.Mock(_session=self.session)
+        with mock.patch.object(self.account.sessions, "all",
+                               return_value=[earlier, self.session]):
+            charcreate.already_decanted(self.account, "")
+        self.account.ndb._evmenu = None
+        self.puppet.assert_called_once_with(self.session, body)
+
+    def test_control_with_no_note_of_who_typed_the_first_session_is_woken(self):
+        body = self.living_sleeve()
+        earlier = object()
+        with mock.patch.object(self.account.sessions, "all",
+                               return_value=[earlier, self.session]):
+            charcreate.already_decanted(self.account, "")
+        self.puppet.assert_called_once_with(earlier, body)
+
+    def test_the_respawn_is_closed_out(self):
+        self.assertEqual(self.account.db.last_character, self.old,
+                         "harness: the death did not note who to respawn from")
+        self.living_sleeve()
+        charcreate.already_decanted(self.account, "")
+        self.assertIsNone(self.account.db.last_character)
 
     def test_the_decant_nodes_make_no_second_body(self):
         body = self.living_sleeve()

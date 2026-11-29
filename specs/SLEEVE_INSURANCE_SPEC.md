@@ -304,7 +304,9 @@ while the script is still attached). Then, in order:
 2. the whole build inside one undo (a fresh body that never verified is
    removed from the account and deleted, the record restored);
 3. the verify (unarchived, not dead, wearing the record's uid);
-4. `renew_perpetual`.
+4. `renew_perpetual`, inside the same undo: if the re-issue fails, the
+   clone is removed and the record restored, so a caller told "no clone"
+   has none (#3932).
 
 The refusal is `PolicyRefused`. The telnet menu refuses `[4]` at the
 goto-callable (re-display); the node's own catch returns
