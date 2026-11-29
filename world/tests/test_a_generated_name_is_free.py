@@ -10,9 +10,9 @@ player already has, and one whose random name is another NPC's, with the
 recommendation that the game pick another name in both cases:
 "1. Recommendation is valid. 2. Also valid. Good suff."
 
-`world.namebank.draw_free_name` is the one place a name is drawn. The
-random respawn sleeves (`generate_random_template`) use it too; their
-tests are in `test_a_failed_decant_keeps_the_menu.py`.
+`world.namebank.draw_free_name` is what the game's code draws a name
+with. The random respawn sleeves (`generate_random_template`) use it
+too; their tests are in `test_a_failed_decant_keeps_the_menu.py`.
 
 Every draw in these tests is fixed, or the assertion is on what the
 generator asked about, so no test depends on which name came up.

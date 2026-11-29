@@ -1,9 +1,11 @@
 """
-The name bank, and the one place a name is drawn from it.
+The name bank, and the function the game's code draws a name from it with.
 
-Players' random respawn sleeves and the colony's generated NPCs (new
-residents, civilians, successors) all take a first and last name from
-these lists through `draw_free_name`.
+Players' random respawn sleeves and the NPCs the game generates (new
+residents, civilians) take a first and last name from these lists
+through `draw_free_name`. The numbered scripts under `scripts/builds/`
+that seeded the first residents drew names themselves; they are records
+of builds already run.
 """
 import random
 
@@ -1194,9 +1196,10 @@ def draw_free_name(
     NPC is not made under one (owner, 2026-11-29, #3955), whether the
     name belongs to a player or to another NPC.
 
-    The name is drawn again while `name_is_taken`. The banks hold some
-    265,000 combinations, so a second draw is rare; if every one of
-    `NAME_DRAWS` draws were taken, the last one stands.
+    The name is drawn again while `name_is_taken`. Even the smallest
+    first-name bank makes some 42,000 combinations with the last names,
+    so a second draw is rare; if every one of `NAME_DRAWS` draws were
+    taken, the last one stands.
 
     Args:
         first_names: The bank to draw the first name from.

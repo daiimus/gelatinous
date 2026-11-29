@@ -54,7 +54,8 @@ system-to-player messaging should follow these rules.
    A name the game picks is drawn again while somebody has it
    (`draw_free_name` in `world/namebank.py`): the random respawn
    sleeves, and the NPCs the game generates with a random name (a new
-   resident, a civilian, a successor). Owner, 2026-11-29 (#3955), asked
+   resident, a civilian). `build_successor` asks it too, though nothing
+   in the game calls that function. Owner, 2026-11-29 (#3955), asked
    about a new resident whose random name is one a player already has,
    and one whose random name is another NPC's, with the recommendation
    that the game pick another name: "1. Recommendation is valid. 2. Also

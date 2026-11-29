@@ -61,7 +61,7 @@ The substance registry and effect pipeline (`registry.py`).
 | `grammar.py` | Grammar engine: third-person verb conjugation, a/an articles, capitalization, keyword lists |
 | `identity.py` | Identity system core: sdescs, recognition memory, keyword validation, custom keyword catalog |
 | `identity_utils.py` | Identity message helper (`msg_room_identity` for observer-specific character names) |
-| `namebank.py` | First and last name lists for NPC generation |
+| `namebank.py` | First and last name lists, and `draw_free_name`, which draws a name nobody has (generated NPCs, random respawn sleeves) |
 | `prototypes.py` | Object prototypes for weapons, items, and NPCs |
 | `search.py` | Identity-aware target resolution: assigned names, sdescs, ordinals, word-boundary matching |
 | `help_entries.py` | Custom help system entries |
