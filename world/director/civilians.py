@@ -496,16 +496,18 @@ def spawn_civilian(role: str, anchor: Any, *, drift: bool = True) -> Any | None:
     from world.identity import BUILDS, HAIR_COLORS, HAIR_STYLES, HEIGHTS
     from world.mob_flavor import apply_random_flavor
     from world.namebank import (
-        FIRST_NAMES_FEMALE, FIRST_NAMES_MALE, LAST_NAMES,
+        FIRST_NAMES_FEMALE, FIRST_NAMES_MALE, draw_free_name,
     )
     from world.spatial import rooms_within
 
     # Civilians are male or female — no ambiguous (user call 2026-07-03).
     sex = choice(["male", "female"])
-    first = {"male": FIRST_NAMES_MALE, "female": FIRST_NAMES_FEMALE}[sex]
+    # Not a name somebody already goes by, player or NPC (#3955).
+    first, last = draw_free_name(
+        {"male": FIRST_NAMES_MALE, "female": FIRST_NAMES_FEMALE}[sex])
     npc = create_object(
         typeclass="typeclasses.llm_npc.LLMNpc",
-        key=f"{choice(first)} {choice(LAST_NAMES)}",
+        key=f"{first} {last}",
         location=anchor, home=anchor,
     )
     npc.sex = sex

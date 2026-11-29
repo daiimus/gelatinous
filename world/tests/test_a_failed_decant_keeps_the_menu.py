@@ -505,7 +505,8 @@ class RandomSleevesAvoidNamesInUse(EvenniaTest):
         self.assertEqual(template['name'], f"{first} {last}")
 
     def test_it_stops_drawing_when_every_name_is_taken(self):
+        from world import namebank
         with mock.patch("commands.charcreate.name_is_taken", return_value=True) as taken:
             template = charcreate.generate_random_template()
-        self.assertEqual(taken.call_count, charcreate._NAME_DRAWS)
+        self.assertEqual(taken.call_count, namebank.NAME_DRAWS)
         self.assertTrue(template['first_name'] and template['last_name'])

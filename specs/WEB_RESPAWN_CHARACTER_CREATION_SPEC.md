@@ -52,7 +52,7 @@ A template is a dict:
 }
 ```
 
-- The sex is rolled first; the first name is drawn from the name bank keyed to that roll.
+- The sex is rolled first; the first name is drawn from the name bank keyed to that roll. The name is drawn again while somebody already has it (`draw_free_name`).
 - GRIM: three stats get 25-100 points each, the fourth gets the rest of 300 (max 150); then the four are shuffled.
 - Both hair keys are None about 15% of the time (bald).
 
