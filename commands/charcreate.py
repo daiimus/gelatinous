@@ -111,10 +111,11 @@ def generate_random_template():
     else:
         use_male = (sex == 'male')
     
-    # A sleeve is never offered under a name somebody already goes by
-    # (`name_is_taken`). The banks hold some 265,000 combinations, so a
-    # second draw is rare; if every draw were taken the last one stands
-    # and the decant itself refuses it.
+    # A sleeve is never offered under a name somebody already goes by,
+    # player or NPC (`name_is_taken`). The banks hold some 265,000
+    # combinations, so a second draw is rare; if every draw were taken
+    # the last one stands, and the decant refuses it when another sleeve
+    # is stored under that key.
     for _ in range(_NAME_DRAWS):
         first_name = random.choice(FIRST_NAMES_MALE if use_male else FIRST_NAMES_FEMALE)
         last_name = random.choice(LAST_NAMES)
@@ -313,32 +314,43 @@ def validate_name(name):
     return (True, None)
 
 
-def name_is_taken(name):
+def name_is_taken(name: str) -> bool:
     """
-    True when a character already goes by this first and last name.
+    True when somebody already goes by this first and last name.
 
-    Names stay unique (owner, 2026-11-29, #3950).
+    Names stay unique (owner, 2026-11-29, #3950), and an NPC's name is
+    taken like a player's (owner, 2026-11-29, #3952).
 
-    Compared against the name AS STORED (#2550). Nothing is stored under
-    a bare "First Last": `build_name_from_death_count` appends a Roman
-    numeral, so the first sleeve is keyed "First Last I". The comparison
-    is therefore on the BASE name, using the same strict split
-    `build_name_from_death_count` strips with, so "First Last" is taken
-    whether the existing sleeve is I, II or XIV. A prefix query narrows
+    Asked of every object by key and decided by class. `Character.objects`
+    cannot answer it: its `filter` looks at the one typeclass, which
+    leaves out `LLMNpc`, and its `filter_family` knows only the
+    subclasses this process has imported so far.
+
+    Compared against the name AS STORED (#2550). A player's sleeve is
+    never stored under a bare "First Last": `build_name_from_death_count`
+    appends a Roman numeral, so the first one is keyed "First Last I".
+    The comparison is therefore on the BASE name, using the same strict
+    split `build_name_from_death_count` strips with, so "First Last" is
+    taken whether the existing sleeve is I, II or XIV. An NPC is keyed
+    without a numeral and is matched as written. A prefix query narrows
     the scan; the numeral test is what decides.
 
     Args:
-        name (str): "First Last", without a numeral.
+        name: "First Last", without a numeral.
 
     Returns:
-        bool
+        Whether a character, player's or NPC, holds the name.
     """
+    from evennia.objects.models import ObjectDB
     from typeclasses.characters import Character
     name = name.strip()
     wanted = name.lower()
-    if Character.objects.filter(db_key__iexact=name).exists():
-        return True
-    for other in Character.objects.filter(db_key__istartswith=f"{name} "):
+    for other in ObjectDB.objects.filter(db_key__iexact=name):
+        if isinstance(other, Character):
+            return True
+    for other in ObjectDB.objects.filter(db_key__istartswith=f"{name} "):
+        if not isinstance(other, Character):
+            continue
         base, value = split_roman_suffix(other.db_key)
         if value is not None and base.lower() == wanted:
             return True

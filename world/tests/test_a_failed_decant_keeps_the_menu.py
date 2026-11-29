@@ -486,6 +486,17 @@ class RandomSleevesAvoidNamesInUse(EvenniaTest):
             template = charcreate.generate_random_template()
         self.assertEqual(template['name'], f"{other_first} {other_last}")
 
+    def test_an_npcs_name_is_drawn_again(self):
+        """#3952: an NPC is keyed without a numeral."""
+        from world.namebank import FIRST_NAMES_MALE, LAST_NAMES
+        first, other_first = FIRST_NAMES_MALE[0], FIRST_NAMES_MALE[1]
+        last, other_last = LAST_NAMES[0], LAST_NAMES[1]
+        create_object("typeclasses.llm_npc.LLMNpc", key=f"{first} {last}",
+                      location=self.room1)
+        with self._draws('male', first, last, other_first, other_last):
+            template = charcreate.generate_random_template()
+        self.assertEqual(template['name'], f"{other_first} {other_last}")
+
     def test_control_a_free_name_stands_on_the_first_draw(self):
         from world.namebank import FIRST_NAMES_MALE, LAST_NAMES
         first, last = FIRST_NAMES_MALE[0], LAST_NAMES[0]
