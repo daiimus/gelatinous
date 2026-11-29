@@ -34,10 +34,21 @@ system-to-player messaging should follow these rules.
    each 2-30 characters and at most 30 together, #3436), biological sex,
    height/build/hair (bald skips the style node), G.R.I.M. point
    distribution (300 points in all, each stat 1-150, each starting at 75),
-   final confirmation. If the name is taken by the time the sleeve is
-   created, the player goes back to the first-name prompt with the rest of
-   their choices kept (#2550). Node furniture (underscore rules) comes from
+   final confirmation. Node furniture (underscore rules) comes from
    EvMenu's default `node_formatter`.
+
+   **Names are unique.** A first and last name that any character already
+   goes by, whatever its numeral, is refused with "That name is already
+   taken." (`name_is_taken`; the website's form asks the same function).
+   Owner, 2026-11-29 (#3950), asked whether a second player may take
+   `John Smith` while another player's John Smith exists: "identically
+   named characters can be frustrating especially considering our
+   playerbase would max out at 100 people if this was wildly successful
+   and be more like 10-20 active." And to keeping it refused: "I concur."
+
+   If the name is taken by the time the sleeve is created, the player goes
+   back to the first-name prompt, and the new name returns them to the
+   final confirmation with the rest of their choices kept (#2550, #3932).
 4. **Finalize** — the decant. Ordering is load-bearing; see §2.
 5. **First look** — the spawn room (`START_LOCATION`, secret settings)
    arrives as the payoff of "you open your eyes", *outside* the framed
@@ -58,9 +69,35 @@ morgue tag (§4).
   running ("That sleeve is still on the table.").
 - **Template sleeve** — comes as rolled: its sex is the one it was
   generated with, and the respawn menu does not ask for it
-  (`respawn_confirm_template`, #3358).
+  (`respawn_confirm_template`, #3358). It is not offered under a name in
+  use: `generate_random_template` draws the name again (#3932).
 - **Flash-clone option name** — names the sleeve the player will wake up
   as, numeral included (`flash_clone_name`, #3364).
+
+### When the last step fails (#3932)
+
+The last step of each telnet menu (`first_char_finalize`,
+`respawn_finalize_template`, `respawn_flash_clone`) ends one of three ways
+when it does not simply succeed:
+
+- **No sleeve was made.** The error is shown and the player is back at the
+  choice of sleeves (respawn) or the final confirmation (first character).
+  Nothing is left on the account: a body that did not finish is removed
+  (`create_character_from_template`, `create_flash_clone` and
+  `first_char_finalize` each undo their own).
+- **The account already has its living sleeve** (`already_decanted`). The
+  menu says so, closes, and wakes the player in it. Owner, 2026-11-29,
+  asked about a player who dies, picks a new body on the website, then
+  picks one in the telnet menu that is still open, with this as the
+  recommendation: "Agreed." The respawn menu checks at the pick and again
+  at the decant. The first-character menu does the same at its last step;
+  that case was not put to the owner.
+- **The sleeve was made and a later step failed** (the move, the banner,
+  the puppet). The error is shown and the menu ends the same way, in the
+  sleeve; the choice is not offered again. Not put to the owner.
+
+Staff are not held to the slot limit, so the second case never applies to
+them.
 
 ## 2 · Finalize ordering — move BEFORE puppet
 

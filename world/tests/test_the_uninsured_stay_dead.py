@@ -40,14 +40,22 @@ from world.insurance import (NO_POLICY, NOT_A_DEATH, STILL_ON_THE_TABLE,
 
 
 class _Caller:
-    """A telnet menu caller: the ndb the nodes read, the lines they send."""
+    """A telnet menu caller: the ndb the nodes read, the lines they send,
+    and what the nodes ask an account before a decant (#3932): a free
+    slot, no living sleeve, one connected session."""
     class _NDB:
         def __init__(self):
             self.charcreate_data = {}
+    class _Sessions:
+        def all(self): return [object()]
+    active_sleeves = ()
     def __init__(self):
         self.ndb = _Caller._NDB(); self.seen = []
+        self.sessions = _Caller._Sessions()
     def msg(self, text=None, **kw):
         if text is not None: self.seen.append(str(text))
+    def check_available_slots(self, **kw):
+        return None
 
 
 class _Gate(EvenniaCommandTest):
@@ -194,7 +202,9 @@ class TheTelnetDoor(_Gate):
     def test_choice_four_is_refused_where_the_menu_redisplays(self):
         self.die()
         c = self._caller()
-        self.assertIsNone(charcreate._respawn_process_choice(c, "4"))
+        # The choice again, by NAME: a None would re-run whichever node
+        # last showed the choice, which can be a decant node (#3932).
+        self.assertEqual(charcreate._respawn_process_choice(c, "4"), "respawn_welcome")
         self.assertTrue(any(NO_POLICY in line for line in c.seen), c.seen)
 
     def test_control_choice_four_routes_when_the_record_pays(self):

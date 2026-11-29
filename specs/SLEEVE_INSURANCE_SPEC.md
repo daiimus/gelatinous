@@ -304,12 +304,14 @@ while the script is still attached). Then, in order:
 2. the whole build inside one undo (a fresh body that never verified is
    removed from the account and deleted, the record restored);
 3. the verify (unarchived, not dead, wearing the record's uid);
-4. `renew_perpetual`.
+4. `renew_perpetual`, inside the same undo: if the re-issue fails, the
+   clone is removed and the record restored, so a caller told "no clone"
+   has none (#3932).
 
 The refusal is `PolicyRefused`. The telnet menu refuses `[4]` at the
 goto-callable (re-display); the node's own catch returns
-`respawn_welcome(...)` as a node (a bare string would close the menu, the
-nine-place defect `EVMENU_PATTERNS_SPEC` records). The web POST catches it
+`respawn_welcome(...)` as a node (a bare string would close the menu; see
+`EVMENU_PATTERNS_SPEC`, "How EvMenu treats a node's return"). The web POST catches it
 before its generic handler and redirects to the sleeve choice with the same
 text.
 
@@ -406,7 +408,7 @@ starts uninsured and an uninsured death is permanent:
   §2 premium notes and §3 payment model are replaced by this spec.
 * `proposals/BACKUPS_AND_MEMORY_FORGERY_SPEC.md` — §8.2's free-resleeve
   ruling is superseded by this spec.
-* `EVMENU_PATTERNS_SPEC.md` — the bare-string defect the respawn node avoids.
+* `EVMENU_PATTERNS_SPEC.md` — why the respawn node returns a node and not a node's name.
 * Specs that describe the flash clone: `WEB_RESPAWN_CHARACTER_CREATION_SPEC`,
   `EVMENU_PATTERNS_SPEC`, `NEW_PLAYER_EXPERIENCE_SPEC`,
   `WEB_CHARACTER_CREATION_ALIGNMENT`.
