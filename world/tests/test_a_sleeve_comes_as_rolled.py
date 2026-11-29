@@ -16,12 +16,23 @@ from commands import charcreate
 
 
 class _Caller:
+    """The ndb the nodes read, the lines they send, and what a decant
+    node asks an account first (#3932): a free slot, no living sleeve,
+    one connected session."""
     class _NDB:
-        def __init__(self): self.charcreate_data = {}
+        def __init__(self):
+            self.charcreate_data = {}
+            self.charcreate_old_character = None
+    class _Sessions:
+        def all(self): return [object()]
+    active_sleeves = ()
     def __init__(self):
         self.ndb = _Caller._NDB(); self.seen = []
+        self.sessions = _Caller._Sessions()
     def msg(self, text=None, **kw):
         if text is not None: self.seen.append(text)
+    def check_available_slots(self, **kw):
+        return None
 
 
 def _template(sex="female"):

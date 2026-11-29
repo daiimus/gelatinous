@@ -10,6 +10,7 @@ This is the project's reference for writing EvMenu nodes, above all text-input n
 
 - **A node function must return `(text, options)`.** If it returns a bare string, EvMenu shows that string as the node text, finds no options, and closes the menu. If it returns `None`, the menu also closes. This holds whatever `raw_string` contains.
 - **Only a goto-callable** (an option's `goto` that is a function) may return a node name, to go to that node, or `None`, to re-display the current node.
+- **"The current node" is the node EvMenu last ran, not the one on screen.** When node A shows node B by returning `B(caller, "")`, EvMenu still holds A as current. A goto-callable in B's options that returns `None` then runs A again with the player's input. In the respawn menu that would have run the decant again on a stray key, so `_respawn_process_choice` in `commands/charcreate.py` always returns a node name (#3932).
 - **A node reached by a goto receives the input that chose it as `raw_string`** (for example the `3` typed at the previous menu). A self-processing node therefore ignores input it does not recognise and simply displays; it does not reject it. `first_char_grim` in `commands/charcreate.py` does this.
 - The "input" and "display" branches inside a node are this project's convention for nodes that are their own `_default` target, not something EvMenu provides.
 
@@ -260,29 +261,14 @@ When creating a new EvMenu text-input node:
 
 - Input validation checks `if raw_string and raw_string.strip():`
 - Errors re-display by calling the node itself: `return this_node(caller, "", **kwargs)`. Never `return None` from a node; that closes the menu. `None` means "re-display" only when a goto-callable returns it.
+- To send the player to a different node after a failure, return that node's call (`return other_node(caller, "")`), never its name. Then check that no goto-callable in that node's options returns `None` (see "The current node" above).
+- A node closes the menu on purpose by returning `None`, and says so in a comment. The last step of character creation does this once the player is in their sleeve.
 - Successful input calls the next node: `return next_node(caller, "", **kwargs)`
 - Display mode returns a `(text, options)` tuple
 - Options include `{"key": "_default", "goto": "<this node's own name>"}`
 - Test that blank input doesn't trigger validation
 - Test that valid input advances to the next node
 - Test that invalid input re-displays with an error message
-
----
-
-## Unbuilt
-
-### Nine node returns in `commands/charcreate.py` hand EvMenu a bare node name
-
-📋 UNBUILT (no issue): the fix.
-
-Nine node returns in `commands/charcreate.py` still hand EvMenu a bare node name, which prints the name and closes the menu. For an account with no active sleeve (respawning accounts included, since their sleeves are archived), `_charcreate_exit_callback` then disconnects the session that ran the menu, if it is still connected:
-
-* `first_char_finalize`: `return "first_char_name_first"` when the name was taken, and `return "first_char_confirm"` on any other creation error. The first is the #2550 route back to the name prompt; it prints `first_char_name_first` and ends the session instead. `world/tests/test_chargen_name_check_can_fire.py` tests `validate_name` only, never the route.
-* `respawn_confirm_template`: a bad template index.
-* `respawn_finalize_template`: no template, no session, creation error.
-* `respawn_flash_clone`: no old character, no session, creation error. Its refused-policy branch is correct: it re-displays with `return respawn_welcome(caller, "")`.
-
-These are code defects. The correct re-display is the recursion `first_char_grim` uses, or a goto-callable. Do not read this note as blessing any of the nine.
 
 ---
 

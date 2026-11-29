@@ -87,6 +87,10 @@ class CharCreateEvMenu(EvMenu):
 # HELPER FUNCTIONS
 # =============================================================================
 
+#: How many times `generate_random_template` draws a name before it
+#: lets a taken one stand.
+_NAME_DRAWS = 10
+
 def generate_random_template():
     """
     Generate a random character template with 300 GRIM points distributed.
@@ -107,9 +111,16 @@ def generate_random_template():
     else:
         use_male = (sex == 'male')
     
-    first_name = random.choice(FIRST_NAMES_MALE if use_male else FIRST_NAMES_FEMALE)
-    last_name = random.choice(LAST_NAMES)
-    
+    # A sleeve is never offered under a name somebody already goes by
+    # (`name_is_taken`). The banks hold some 265,000 combinations, so a
+    # second draw is rare; if every draw were taken the last one stands
+    # and the decant itself refuses it.
+    for _ in range(_NAME_DRAWS):
+        first_name = random.choice(FIRST_NAMES_MALE if use_male else FIRST_NAMES_FEMALE)
+        last_name = random.choice(LAST_NAMES)
+        if not name_is_taken(f"{first_name} {last_name}"):
+            break
+
     # Generate GRIM distribution totaling 300 points
     # Use weighted random distribution to create varied but viable templates
     points_left = 300
@@ -296,30 +307,42 @@ def validate_name(name):
         if word in name_lower:
             return (False, "That name is not allowed.")
     
-    # Check uniqueness against the name AS STORED (#2550).
-    #
-    # This asked for `db_key__iexact="First Last"`. Nothing is ever
-    # stored under that: `build_name_from_death_count` appends a Roman
-    # numeral, so the first sleeve is keyed "First Last I". The two
-    # differ by construction, so the friendly in-menu check could never
-    # fire against a telnet-created character — and the collision
-    # surfaced 1300 lines later as a raw exception string at the
-    # confirmation node.
-    #
-    # Compared on the BASE name, using the same strict split
-    # `build_name_from_death_count` strips with, so "First Last" is
-    # taken whether the existing sleeve is I, II or XIV. A prefix query
-    # narrows the scan; the numeral test is what decides.
-    from typeclasses.characters import Character
-    wanted = name.strip().lower()
-    if Character.objects.filter(db_key__iexact=name).exists():
+    if name_is_taken(name):
         return (False, "That name is already taken.")
+
+    return (True, None)
+
+
+def name_is_taken(name):
+    """
+    True when a character already goes by this first and last name.
+
+    Names stay unique (owner, 2026-11-29, #3950).
+
+    Compared against the name AS STORED (#2550). Nothing is stored under
+    a bare "First Last": `build_name_from_death_count` appends a Roman
+    numeral, so the first sleeve is keyed "First Last I". The comparison
+    is therefore on the BASE name, using the same strict split
+    `build_name_from_death_count` strips with, so "First Last" is taken
+    whether the existing sleeve is I, II or XIV. A prefix query narrows
+    the scan; the numeral test is what decides.
+
+    Args:
+        name (str): "First Last", without a numeral.
+
+    Returns:
+        bool
+    """
+    from typeclasses.characters import Character
+    name = name.strip()
+    wanted = name.lower()
+    if Character.objects.filter(db_key__iexact=name).exists():
+        return True
     for other in Character.objects.filter(db_key__istartswith=f"{name} "):
         base, value = split_roman_suffix(other.db_key)
         if value is not None and base.lower() == wanted:
-            return (False, "That name is already taken.")
-    
-    return (True, None)
+            return True
+    return False
 
 
 def validate_grim_distribution(grit, resonance, intellect, motorics):
@@ -353,79 +376,103 @@ def validate_grim_distribution(grit, resonance, intellect, motorics):
     return (True, None)
 
 
+def _discard_unfinished_sleeve(account, char):
+    """
+    Remove a body whose creation did not finish.
+
+    A new body counts as a living sleeve from the moment it exists, so one
+    left behind by a failed decant would use up the account's slot and
+    stand in the way of the next attempt.
+    """
+    try:
+        account.characters.remove(char)
+    except Exception:  # noqa: BLE001 — the delete below is what matters
+        pass
+    char.delete()
+
+
 def create_character_from_template(account, template, sex="ambiguous"):
     """
     Create a character from a template (for respawn).
-    
+
+    A failure leaves nothing behind: a body that did not finish is
+    removed before the error is raised.
+
     Args:
         account: Account object
         template (dict): Template with name and GRIM stats
         sex (str): Biological sex
-        
+
     Returns:
         Character: New character object
     """
     from typeclasses.characters import Character
-    
+
     # Get spawn location
     start_location = get_start_location()
-    
+
     # Create full name with Roman numeral suffix (first sleeve → "I").
     # death_count defaults to 1 via AttributeProperty; pass it explicitly
     # because the attribute isn't readable until after create_character.
     full_name = build_name_from_death_count(
         f"{template['first_name']} {template['last_name']}", 1
     )
-    
-    # Use Evennia's proper character creation method
-    char, errors = account.create_character(
-        key=full_name,
-        location=start_location,
-        home=start_location,
-        typeclass="typeclasses.characters.Character"
-    )
-    
-    if errors:
-        # Handle creation errors
-        raise Exception(f"Character creation failed: {errors}")
-    
-    # Set GRIM stats
-    char.grit = template['grit']
-    char.resonance = template['resonance']
-    char.intellect = template['intellect']
-    char.motorics = template['motorics']
-    
-    # Set sex
-    char.sex = sex
-    
-    # The manifest assigned everyone a berth, a department and a rating
-    # before the gateway died. It never stood up, nobody has used it in
-    # sixty-one years, and it is still the truest record of who this
-    # person was — so the envelope prints it (#3033).
-    from world.manifest import ensure_manifest
-    ensure_manifest(char)
 
-    # Set identity attributes from template
-    char.height = template.get('height')
-    char.build = template.get('build')
-    char.hair_color = template.get('hair_color')
-    char.hair_style = template.get('hair_style')
-    # sdesc_keyword defaults via get_sdesc() based on gender
-    
-    # Debug: Verify sex was set correctly
-    from world.combat.debug import get_splattercast
-    splattercast = get_splattercast()
-    splattercast.msg(f"CHARCREATE_SEX_SET: {char.key} sex set to '{sex}', current value: '{char.sex}', gender property: '{char.gender}'")
-    
-    # Set defaults
-    # death_count starts at 1 via AttributeProperty in Character class
-    char.unarchive_character()   # attribute + sleeve-tag index in sync
-    
-    # One-shot: the first puppet plays the decant scene to the room
-    # (at_post_puppet consumes this). Covers web-created characters too,
-    # whose first puppet happens at first login.
-    char.db.decant_announce_pending = True
-    
+    char = None
+    try:
+        # Use Evennia's proper character creation method
+        char, errors = account.create_character(
+            key=full_name,
+            location=start_location,
+            home=start_location,
+            typeclass="typeclasses.characters.Character"
+        )
+
+        if errors:
+            # Handle creation errors
+            raise Exception(f"Character creation failed: {errors}")
+
+        # Set GRIM stats
+        char.grit = template['grit']
+        char.resonance = template['resonance']
+        char.intellect = template['intellect']
+        char.motorics = template['motorics']
+
+        # Set sex
+        char.sex = sex
+
+        # The manifest assigned everyone a berth, a department and a rating
+        # before the gateway died. It never stood up, nobody has used it in
+        # sixty-one years, and it is still the truest record of who this
+        # person was — so the envelope prints it (#3033).
+        from world.manifest import ensure_manifest
+        ensure_manifest(char)
+
+        # Set identity attributes from template
+        char.height = template.get('height')
+        char.build = template.get('build')
+        char.hair_color = template.get('hair_color')
+        char.hair_style = template.get('hair_style')
+        # sdesc_keyword defaults via get_sdesc() based on gender
+
+        # Debug: Verify sex was set correctly
+        from world.combat.debug import get_splattercast
+        splattercast = get_splattercast()
+        splattercast.msg(f"CHARCREATE_SEX_SET: {char.key} sex set to '{sex}', current value: '{char.sex}', gender property: '{char.gender}'")
+
+        # Set defaults
+        # death_count starts at 1 via AttributeProperty in Character class
+        char.unarchive_character()   # attribute + sleeve-tag index in sync
+
+        # One-shot: the first puppet plays the decant scene to the room
+        # (at_post_puppet consumes this). Covers web-created characters too,
+        # whose first puppet happens at first login.
+        char.db.decant_announce_pending = True
+    except Exception:
+        if char is not None:
+            _discard_unfinished_sleeve(account, char)
+        raise
+
     return char
 
 
@@ -629,11 +676,7 @@ def create_flash_clone(account, old_character):
             raise RuntimeError("flash clone did not verify")
     except Exception:
         if char is not None:
-            try:
-                account.characters.remove(char)
-            except Exception:  # noqa: BLE001 — the delete below is what matters
-                pass
-            char.delete()
+            _discard_unfinished_sleeve(account, char)
         restore_policy(record)
         raise
 
@@ -717,6 +760,60 @@ def _charcreate_exit_callback(caller, menu):
             reason="|ySleeve decantation incomplete. Please reconnect to try again.|n")
 
 
+def _has_its_sleeve_already(caller):
+    """
+    True when the account already has every living sleeve it may have.
+
+    The menus start only for an account with no living sleeve, but they
+    are not the only door: the website can finish a first character or a
+    respawn while a telnet menu is still open. From then on the slot
+    check refuses a decant from the menu. Staff are not held to the slot
+    limit, so this is never true for them.
+    """
+    return bool(caller.check_available_slots()) and bool(caller.active_sleeves)
+
+
+def already_decanted(caller, raw_string, **kwargs):
+    """
+    End the menu for an account that already has its living sleeve, and
+    wake them in it.
+
+    Owner, 2026-11-29 (#3932), asked about a player who finishes a respawn
+    on the website and then picks a sleeve in the telnet menu that is
+    still open: the menu tells them they already have a new body, closes,
+    and puts them in it. The first-character menu does the same.
+
+    Also where a decant ends when the sleeve was made and a later step
+    failed: the sleeve is theirs, so the choice is not offered again.
+
+    Returns None on purpose. A node with no options closes the menu, and
+    with a living sleeve on the account `_charcreate_exit_callback`
+    leaves the session connected.
+    """
+    sleeves = caller.active_sleeves
+    sessions = caller.sessions.all()
+    _cleanup_charcreate_ndb(caller)
+
+    if len(sleeves) != 1:
+        # More than one (staff): the list a login shows, not a guess.
+        caller.msg("|yYou already have living sleeves.|n")
+        caller.msg(caller.at_look(target=sleeves,
+                                  session=sessions[0] if sessions else None))
+        return None
+
+    char = sleeves[0]
+    caller.msg(f"|yA sleeve has already been decanted for you: |c{char.key}|y. "
+               f"Transferring consciousness.|n")
+    if sessions:
+        try:
+            caller.puppet_object(sessions[0], char)
+        except Exception as e:  # noqa: BLE001 — they keep the sleeve either way
+            caller.msg("|yReconnect to wake in it.|n")
+            from world.combat.debug import get_splattercast
+            get_splattercast().msg(f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
+    return None
+
+
 def start_character_creation(account, is_respawn=False, old_character=None):
     """
     Start the character creation process.
@@ -759,10 +856,24 @@ def start_character_creation(account, is_respawn=False, old_character=None):
 # =============================================================================
 
 def _respawn_process_choice(caller, raw_string, **kwargs):
-    """Process user's respawn menu choice and route to appropriate node."""
+    """
+    Process user's respawn menu choice and route to appropriate node.
+
+    Always returns a node NAME, never None. From a goto-callable None
+    means "run the current node again", and the current node is the one
+    EvMenu last ran, which is not always `respawn_welcome`: the two
+    decant nodes show this choice again after a failure by returning
+    `respawn_welcome(...)`. A None from here would then run the decant
+    again on a stray keypress (#3932).
+    """
     choice = raw_string.strip()
     old_char = caller.ndb.charcreate_old_character
-    
+
+    # The respawn was finished through another door while this menu sat
+    # open: nothing here can be chosen any more.
+    if _has_its_sleeve_already(caller):
+        return "already_decanted"
+
     if choice == "1":
         return "respawn_confirm_template", {"template_idx": 0}
     elif choice == "2":
@@ -777,12 +888,11 @@ def _respawn_process_choice(caller, raw_string, **kwargs):
         refusal = flash_clone_refusal(old_char)
         if refusal:
             caller.msg(f"|y{refusal}|n")
-            return None
+            return "respawn_welcome"
         return "respawn_flash_clone"
     else:
         caller.msg("|rInvalid choice. Please enter a number from the available options.|n")
-        # Return None to re-display current node
-        return None
+        return "respawn_welcome"
 
 
 def respawn_welcome(caller, raw_string, **kwargs):
@@ -883,8 +993,8 @@ def respawn_confirm_template(caller, raw_string, template_idx=0, **kwargs):
     
     templates = caller.ndb.charcreate_data.get('templates', [])
     if template_idx >= len(templates):
-        return "respawn_welcome"
-    
+        return respawn_welcome(caller, "")
+
     template = templates[template_idx]
     caller.ndb.charcreate_data['selected_template'] = template
     sex_label = (template.get('sex') or 'ambiguous').capitalize()
@@ -923,16 +1033,36 @@ def respawn_finalize_template(caller, raw_string, **kwargs):
     
     template = caller.ndb.charcreate_data.get('selected_template')
     if not template:
-        return "respawn_welcome"
-    
+        return respawn_welcome(caller, "")
+
+    if _has_its_sleeve_already(caller):
+        return already_decanted(caller, "")
+
+    # Nobody is connected to wake in the sleeve, so none is made. A node
+    # with no options closes the menu; the next login starts it again.
+    sessions = caller.sessions.all()
+    if not sessions:
+        return None
+
     # The sleeve's sex is what the template was rolled with -- the same
     # value the web door passes (#3358). Never a menu choice.
     sex = template.get('sex', 'ambiguous')
-    
-    # Create character
+
+    # Create character. A failure here leaves no body behind
+    # (`create_character_from_template` removes its own), so the choice
+    # is shown again with the error above it. A node that returns a bare
+    # node name prints the name and closes the menu (#3932).
     try:
         char = create_character_from_template(caller, template, sex)
+    except Exception as e:
+        caller.msg(f"|rError creating character: {e}|n")
+        from world.combat.debug import get_splattercast
+        splattercast = get_splattercast()
+        splattercast.msg(f"CHARCREATE_ERROR: {e}")
+        return respawn_welcome(caller, "")
 
+    # From here the sleeve exists and is theirs.
+    try:
         # A fresh start after an insured death spends the policy (#3667,
         # Q5): the dead body's own record goes, so no orphaned row can
         # revive an abandoned self later.
@@ -940,12 +1070,7 @@ def respawn_finalize_template(caller, raw_string, **kwargs):
         if old_char is not None:
             from world.insurance import forfeit_policy
             forfeit_policy(old_char)
-        
-        # Puppet the new character
-        sessions = caller.sessions.all()
-        if not sessions:
-            char.msg("|rError: No active session. Please reconnect.|n")
-            return "respawn_welcome"
+
         # Teleport out of the Limbo staging area BEFORE puppeting: the
         # puppet hook auto-looks at the character's current room, and the
         # player must never see staging (or its archived sleeves). With no
@@ -994,34 +1119,54 @@ __________________________________________________________________
         
         # Exit menu
         return None
-        
+
     except Exception as e:
-        # Error - show message and return to selection
+        # The sleeve was made and a later step failed: say so and end
+        # the menu in the sleeve, not back at the choice.
         caller.msg(f"|rError creating character: {e}|n")
         from world.combat.debug import get_splattercast
         splattercast = get_splattercast()
         splattercast.msg(f"CHARCREATE_ERROR: {e}")
-        return "respawn_welcome"
+        return already_decanted(caller, "")
 
 
 def respawn_flash_clone(caller, raw_string, **kwargs):
     """Create flash clone and finalize respawn."""
-    
+
     old_char = caller.ndb.charcreate_old_character
     if not old_char:
         caller.msg("|rError: No previous character found.|n")
-        return "respawn_welcome"
-    
-    # Create flash clone
+        return respawn_welcome(caller, "")
+
+    if _has_its_sleeve_already(caller):
+        return already_decanted(caller, "")
+
+    # Nobody is connected to wake in the clone, so none is made. A node
+    # with no options closes the menu; the next login starts it again.
+    sessions = caller.sessions.all()
+    if not sessions:
+        return None
+
+    # Create flash clone. A failure here leaves no body behind and the
+    # record back on file (`create_flash_clone` undoes its own work), so
+    # the choice is shown again with the reason above it. A node that
+    # returns a bare node name prints the name and closes the menu (#3932).
     from world.insurance import PolicyRefused
     try:
         char = create_flash_clone(caller, old_char)
-        
-        # Puppet the new character
-        sessions = caller.sessions.all()
-        if not sessions:
-            char.msg("|rError: No active session. Please reconnect.|n")
-            return "respawn_welcome"
+    except PolicyRefused as e:
+        # The record does not pay (#3667).
+        caller.msg(f"|y{e}|n")
+        return respawn_welcome(caller, "")
+    except Exception as e:
+        caller.msg(f"|rError creating flash clone: {e}|n")
+        from world.combat.debug import get_splattercast
+        splattercast = get_splattercast()
+        splattercast.msg(f"FLASH_CLONE_ERROR: {e}")
+        return respawn_welcome(caller, "")
+
+    # From here the clone exists and is theirs.
+    try:
         # Teleport out of the Limbo staging area BEFORE puppeting: the
         # puppet hook auto-looks at the character's current room, and the
         # player must never see staging (or its archived sleeves). With no
@@ -1085,19 +1230,15 @@ __________________________________________________________________
         
         # Exit menu
         return None
-        
-    except PolicyRefused as e:
-        # The record does not pay (#3667): say so and show the menu
-        # again, as a node (the bare-string return below closes it).
-        caller.msg(f"|y{e}|n")
-        return respawn_welcome(caller, "")
+
     except Exception as e:
-        # Error - show message and return to selection
+        # The clone was made and a later step failed: say so and end the
+        # menu in the clone, not back at the choice.
         caller.msg(f"|rError creating flash clone: {e}|n")
         from world.combat.debug import get_splattercast
         splattercast = get_splattercast()
         splattercast.msg(f"FLASH_CLONE_ERROR: {e}")
-        return "respawn_welcome"
+        return already_decanted(caller, "")
 
 
 # =============================================================================
@@ -1220,6 +1361,12 @@ def first_char_name_last(caller, raw_string, **kwargs):
         
         # Store last name and advance to next node
         caller.ndb.charcreate_data['last_name'] = name
+        # Sent back for a new name from the last step (the first one was
+        # taken while they were deciding): everything else they chose
+        # still stands, so return to the confirmation instead of asking
+        # it all again.
+        if caller.ndb.charcreate_data.pop('renaming', False):
+            return first_char_confirm(caller, "", **kwargs)
         # Call next node directly and return its result
         return first_char_sex(caller, "", **kwargs)
     
@@ -1678,10 +1825,19 @@ def first_char_finalize(caller, raw_string, **kwargs):
     intellect = caller.ndb.charcreate_data.get('intellect', 75)
     motorics = caller.ndb.charcreate_data.get('motorics', 75)
     
+    # The first character was made through another door (the website)
+    # while this menu sat open.
+    if _has_its_sleeve_already(caller):
+        return already_decanted(caller, "")
+
     # Get spawn location
     start_location = get_start_location()
-    
-    # Create character
+
+    # Create character. A failure here leaves no body behind, so the
+    # player is shown a node again with the error above it. A node that
+    # returns a bare node name prints the name and closes the menu, which
+    # disconnects an account with no sleeve (#3932).
+    char = None
     try:
         # Use Evennia's proper character creation method
         char, errors = caller.create_character(
@@ -1690,11 +1846,11 @@ def first_char_finalize(caller, raw_string, **kwargs):
             home=start_location,
             typeclass="typeclasses.characters.Character"
         )
-        
+
         if errors:
             # Handle creation errors
             raise Exception(f"Character creation failed: {errors}")
-        
+
         # Set GRIM stats
         char.grit = grit
         char.resonance = resonance
@@ -1728,7 +1884,32 @@ def first_char_finalize(caller, raw_string, **kwargs):
         char.db.decant_announce_pending = True
         char.db.original_creation = time.time()
         char.db.current_sleeve_birth = time.time()
-        
+    except Exception as e:
+        if char is not None:
+            _discard_unfinished_sleeve(caller, char)
+        # A name collision is the one failure a player can DO something
+        # about, so it gets its own message and goes back to the name
+        # prompt (#2550). `renaming` brings them straight back to the
+        # confirmation once the new name is in.
+        text = str(e).lower()
+        if "already exists" in text or "unique" in text or "taken" in text:
+            caller.msg(
+                "|rThat name was taken while you were deciding. Pick "
+                "another and we'll carry the rest through.|n"
+            )
+            from world.combat.debug import get_splattercast
+            get_splattercast().msg(f"CHARCREATE_NAME_TAKEN: {e}")
+            caller.ndb.charcreate_data['renaming'] = True
+            return first_char_name_first(caller, "")
+        # Anything else: the error, then the confirmation again.
+        caller.msg(f"|rError creating character: {e}|n")
+        from world.combat.debug import get_splattercast
+        splattercast = get_splattercast()
+        splattercast.msg(f"CHARCREATE_ERROR: {e}")
+        return first_char_confirm(caller, "")
+
+    # From here the sleeve exists and is theirs.
+    try:
         # Teleport out of the Limbo staging area BEFORE puppeting: the
         # puppet hook auto-looks at the character's current room, and the
         # player must never see staging (or its archived sleeves). With no
@@ -1776,24 +1957,13 @@ __________________________________________________________________
         return None
         
     except Exception as e:
-        # A name collision is the one failure a player can DO something
-        # about, so it gets its own message and a route back to the name
-        # prompt (#2550). Everything else keeps the old behaviour.
-        text = str(e).lower()
-        if "already exists" in text or "unique" in text or "taken" in text:
-            caller.msg(
-                "|rThat name was taken while you were deciding. Pick "
-                "another and we'll carry the rest through.|n"
-            )
-            from world.combat.debug import get_splattercast
-            get_splattercast().msg(f"CHARCREATE_NAME_TAKEN: {e}")
-            return "first_char_name_first"
-        # Error - show message and return to confirmation
+        # The sleeve was made and a later step failed: say so and end
+        # the menu in the sleeve, not back at the confirmation.
         caller.msg(f"|rError creating character: {e}|n")
         from world.combat.debug import get_splattercast
         splattercast = get_splattercast()
         splattercast.msg(f"CHARCREATE_ERROR: {e}")
-        return "first_char_confirm"
+        return already_decanted(caller, "")
 
 
 # =============================================================================
