@@ -46,6 +46,13 @@ system-to-player messaging should follow these rules.
    playerbase would max out at 100 people if this was wildly successful
    and be more like 10-20 active." And to keeping it refused: "I concur."
 
+   An NPC's name is taken in the same way. Owner, 2026-11-29 (#3952),
+   asked about a new player typing the first and last name of an NPC
+   already living in the colony, with the recommendation that it be
+   refused with the same message: "I concur". The other direction, an
+   NPC created under a name a player already has, was not asked and
+   nothing checks it.
+
    If the name is taken by the time the sleeve is created, the player goes
    back to the first-name prompt, and the new name returns them to the
    final confirmation with the rest of their choices kept (#2550, #3932).
