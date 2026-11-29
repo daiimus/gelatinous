@@ -455,11 +455,6 @@ def create_character_from_template(account, template, sex="ambiguous"):
         char.hair_style = template.get('hair_style')
         # sdesc_keyword defaults via get_sdesc() based on gender
 
-        # Debug: Verify sex was set correctly
-        from world.combat.debug import get_splattercast
-        splattercast = get_splattercast()
-        splattercast.msg(f"CHARCREATE_SEX_SET: {char.key} sex set to '{sex}', current value: '{char.sex}', gender property: '{char.gender}'")
-
         # Set defaults
         # death_count starts at 1 via AttributeProperty in Character class
         char.unarchive_character()   # attribute + sleeve-tag index in sync
