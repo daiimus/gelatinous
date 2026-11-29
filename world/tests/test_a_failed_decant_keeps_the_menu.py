@@ -170,7 +170,12 @@ class TheRespawnChoiceComesBack(_RespawnDoor):
         self.assertTrue(_is_node(ret), "the node returned %r, which closes the menu" % (ret,))
         self.assertEqual(self.bodies_named("Jorge Jackson II"), 0, "the clone was left behind")
         self.assertEqual(list(self.account.active_sleeves), [])
-        self.assertIsNotNone(policy_for(self.old.sleeve_uid), "the record was not put back")
+        record = policy_for(self.old.sleeve_uid)
+        self.assertIsNotNone(record, "the record was not put back")
+        self.assertEqual(record["buyer_dbref"], self.old.id,
+                         "the record came back in another body's name")
+        self.assertTrue(record.get("perpetual"),
+                        "the standing record came back as an ordinary one")
 
     def test_control_a_clone_whose_name_is_free_is_made(self):
         self.insure()
