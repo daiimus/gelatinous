@@ -317,14 +317,14 @@ recommendation that both wait: "I agree with your recommendation."
 
 They run on a **clean install**: the Evennia version the game runs, default
 settings, an in-memory test database, no live data, no model server and no
-`secret_settings.py`. So a test must pass there, not only in the game's
-container:
+`secret_settings.py`. So a test must pass there. A run in the game's
+container with `scripts/try_tests.sh` is the same kind of install:
 
 - **Do not lean on `secret_settings.py`.** On a clean install the model is
   switched off. A test about a keeper with a voice states the switch
   (`patch("typeclasses.llm_npc.llm_enabled", return_value=True)`); left to
-  the machine's settings it passes in the container and fails everywhere
-  else.
+  the machine's settings it passes only where `secret_settings.py` switches
+  the model on.
 - **A test that renders a site page needs the static files collected.** The
   workflow runs `evennia collectstatic` before the suite.
 - **The versions are written in the two workflow files.** When the game moves
@@ -354,7 +354,7 @@ A passing test run shows that the tests pass. These show that the change works:
 3. **A bug seen in the running game is fixed when the running game stops showing it.** Watch it across the time the bug took to show. Tests passing is not that
 4. **No measurement without a control.** Before reporting what a probe found, show that the same probe reports the opposite on a case where the opposite is known to be true. A number that looks impossible means a broken probe, not a finding
 5. **Say what a change touches.** A change to a test, a fixture or a harness says "test only, the game is unchanged". A change to the game says what a player will notice
-6. **Take test files back out.** Files copied into the live folder for a test run are restored or removed when the run ends (see `AGENTS.md`, Project Layout & Deployment)
+6. **Keep unmerged files out of the live folder.** Tests run from a copy of the working tree (`scripts/try_tests.sh`); nothing is copied into the folder the running game loads its code from (see `AGENTS.md`, Project Layout & Deployment)
 
 ### Testing Inside the Live Game
 
