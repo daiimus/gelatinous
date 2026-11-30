@@ -7,10 +7,12 @@
 #   scripts/try_tests.sh <container> world.tests.test_foo
 #   scripts/try_tests.sh <container> world.tests.test_foo.TestFoo.test_bar
 #
-# Every argument after the container is a dotted test label, and nothing
-# else is passed on. With no label the whole suite would run, and an option
-# can end the run green with no test run at all (`-v` makes the launcher
-# print its version and stop).
+# Every argument after the container names a test module (a `test_*` file
+# in this working tree), or a class or a method in one, and nothing else is
+# passed on. With no label, or a package such as `world.tests`, the whole
+# suite would run; a module that is not a test module runs nothing and ends
+# green; so does an option (`-v` makes the launcher print its version and
+# stop).
 #
 # Why a copy (#3957): much of the game imports inside functions, so a module
 # nobody has needed since the last reload is read from disk the first time
@@ -39,22 +41,45 @@ CAP="${TRY_TESTS_CAP:-540}"
 
 usage() {
     echo "usage: $0 <container> <test label> [<test label> ...]" >&2
-    echo "Every argument after the container must be a dotted test label," >&2
-    echo "such as world.tests.test_foo. Options are not passed on, and the" >&2
-    echo "whole suite runs on the pull request, not here." >&2
+    echo "Every argument after the container must name a test module, such" >&2
+    echo "as world.tests.test_foo, or a class or method in one. Options are" >&2
+    echo "not passed on, and the whole suite runs on the pull request, not" >&2
+    echo "here." >&2
     exit 2
+}
+
+# world.tests.test_foo.TestFoo.test_bar -> world/tests/test_foo.py
+module_file() {
+    local IFS=. part path=""
+    for part in $1; do
+        path="${path:+$path/}$part"
+        case "$part" in
+            test_*)
+                printf '%s.py\n' "$path"
+                return
+                ;;
+        esac
+    done
 }
 
 [ "$#" -ge 2 ] || usage
 container="$1"
 shift
 
-label='^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$'
+name='[A-Za-z_][A-Za-z0-9_]*'
+label="^$name(\\.$name)*\\.test_[A-Za-z0-9_]+(\\.$name){0,2}\$"
 for arg in "$@"; do
     [[ "$arg" =~ $label ]] || usage
 done
 
 cd "$(git rev-parse --show-toplevel)"
+
+for arg in "$@"; do
+    if [ ! -f "$(module_file "$arg")" ]; then
+        echo "$arg: there is no $(module_file "$arg") in this working tree." >&2
+        exit 2
+    fi
+done
 
 if ! docker exec "$container" true; then
     echo "Cannot run a command in the container '$container'." >&2
@@ -97,7 +122,14 @@ cleanup() {
         fi
         rm -rf "$0"' "$COPY"
 }
-trap cleanup EXIT
+# The exit status is the test run's, whatever the tidy-up does.
+finish() {
+    status=$?
+    set +e
+    cleanup
+    exit "$status"
+}
+trap finish EXIT
 
 # Tracked files and new files, as they are on disk. A tracked file deleted
 # in the working tree is left out.

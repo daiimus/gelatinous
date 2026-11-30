@@ -25,13 +25,13 @@
 # `docker exec <container> evennia ...` in AGENTS.md.
 #
 # It ends one of two ways. Either the container reads master, and the reload
-# is sent at once; or it could not show that, the checkout is put back where
-# it was, and nothing is reloaded.
+# is sent at once; or it could not show that (or was stopped part-way), the
+# checkout is put back where it was, and nothing is reloaded.
 #
 # It only moves the checkout forward and discards nothing. It stops before
 # changing anything if `git status` shows a change in the checkout, if the
-# checkout holds a commit master does not have, or if master adds a file
-# that is already there (a file git ignores would be overwritten silently).
+# checkout holds a commit master does not have, or if the move would
+# overwrite a file git ignores (by default git overwrites those silently).
 
 set -euo pipefail
 
@@ -83,18 +83,6 @@ if [ "$files" != "$lines" ]; then
     exit 3
 fi
 
-in_the_way="$(changed --diff-filter=A | tr '\0' '\n' | while IFS= read -r path; do
-    if [ -e "$live/$path" ] || [ -L "$live/$path" ]; then
-        printf '%s\n' "$path"
-    fi
-done)"
-if [ -n "$in_the_way" ]; then
-    echo "Master adds a file that is already in the live checkout and not" >&2
-    echo "in git. It would be overwritten. Nothing was changed:" >&2
-    printf '    %s\n' "$in_the_way" >&2
-    exit 3
-fi
-
 sha256() {
     if command -v sha256sum > /dev/null 2>&1; then
         sha256sum
@@ -136,37 +124,56 @@ drop_compiled() {
             esac
         done'
 }
-put_back() {
-    echo "$1" >&2
-    echo "DO NOT RELOAD: the game would start on old files." >&2
-    if git -C "$live" reset --hard --quiet "$old"; then
-        echo "The live checkout was put back to ${old:0:8}, the commit the" >&2
-        echo "game is running. Nothing was reloaded." >&2
-    else
-        echo "The live checkout could NOT be put back: it is at ${new:0:8}" >&2
-        echo "and the game is running ${old:0:8}. Put it back by hand:" >&2
-        echo "    git -C $live reset --hard $old" >&2
+
+# From the move until the container is shown to read master, any way out of
+# this script (a failed step, a signal, a shell timeout) puts the checkout
+# back where it was.
+moved=no
+finish() {
+    status=$?
+    set +e
+    if [ "$moved" = yes ]; then
+        echo "DO NOT RELOAD: the game would start on old files." >&2
+        if git -C "$live" reset --hard --quiet "$old"; then
+            echo "The live checkout was put back to ${old:0:8}, the commit the" >&2
+            echo "game is running. Nothing was reloaded." >&2
+        else
+            echo "The live checkout could NOT be put back: it is at ${new:0:8}" >&2
+            echo "and the game is running ${old:0:8}. Put it back by hand:" >&2
+            echo "    git -C $live reset --hard $old" >&2
+        fi
+        [ "$status" -ne 0 ] || status=4
     fi
-    exit 4
+    exit "$status"
 }
+trap finish EXIT
 
 echo "Live checkout ${old:0:8} -> ${new:0:8}. What changes:"
 git -C "$live" -c core.quotepath=off diff --no-renames --name-status "$old" "$new"
 
-git -C "$live" merge --ff-only --quiet "$new"
+moved=yes
+if ! git -C "$live" merge --ff-only --no-overwrite-ignore --quiet "$new"; then
+    moved=no
+    echo "git would not move the live checkout forward (above). Nothing was" >&2
+    echo "changed." >&2
+    exit 3
+fi
 
 want="$(host_view)"
 waited=0
 until [ "$(container_view)" = "$want" ]; do
     waited=$((waited + 1))
     if [ "$waited" -ge "$WAIT" ]; then
-        put_back "After $WAIT seconds the container still does not read the merged files."
+        echo "After $WAIT seconds the container still does not read the merged files." >&2
+        exit 4
     fi
     sleep 1
 done
 
 if ! drop_compiled; then
-    put_back "The compiled copies of the changed files could not be removed."
+    echo "The compiled copies of the changed files could not be removed." >&2
+    exit 4
 fi
 
+moved=no
 echo "The container reads master (${new:0:8}). Send the reload now."
