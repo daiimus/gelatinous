@@ -1062,8 +1062,10 @@ def respawn_finalize_template(caller, raw_string, **kwargs):
 
     # Nobody is connected to wake in the sleeve, so none is made. A node
     # with no options closes the menu; the next login starts it again.
-    sessions = caller.sessions.all()
-    if not sessions:
+    # With two connections on the account, the one that answered the menu
+    # is the one that wakes (#3958).
+    session = _menu_session(caller)
+    if session is None:
         return None
 
     # The sleeve's sex is what the template was rolled with -- the same
@@ -1131,7 +1133,7 @@ __________________________________________________________________
 """)
 
         # Puppet the character (announces the name, then looks at the room)
-        caller.puppet_object(sessions[0], char)
+        caller.puppet_object(session, char)
         
         # Clear last_character after successful respawn (matches web path behavior)
         caller.db.last_character = None
@@ -1165,8 +1167,10 @@ def respawn_flash_clone(caller, raw_string, **kwargs):
 
     # Nobody is connected to wake in the clone, so none is made. A node
     # with no options closes the menu; the next login starts it again.
-    sessions = caller.sessions.all()
-    if not sessions:
+    # With two connections on the account, the one that answered the menu
+    # is the one that wakes (#3958).
+    session = _menu_session(caller)
+    if session is None:
         return None
 
     # Create flash clone. A failure here leaves no body behind and the
@@ -1242,7 +1246,7 @@ __________________________________________________________________
 """)
 
         # Puppet the character (announces the name, then looks at the room)
-        caller.puppet_object(sessions[0], char)
+        caller.puppet_object(session, char)
         
         # Clear last_character after successful respawn (matches web path behavior)
         caller.db.last_character = None
@@ -1965,8 +1969,9 @@ The static clears. You open your eyes.|n
 __________________________________________________________________
 """)
 
-        # Puppet the character (announces the name, then looks at the room)
-        caller.puppet_object(caller.sessions.all()[0], char)
+        # Puppet the character (announces the name, then looks at the
+        # room), on the connection that answered the menu (#3958).
+        caller.puppet_object(_menu_session(caller), char)
 
         char.msg("")
         char.msg("|yType |whelp|y for a list of commands.|n")

@@ -125,7 +125,12 @@ clone) do, in order:
    the Limbo staging area (boilerplate desc, archived sleeves).
 2. Send the framed decant block to the **account** (`caller.msg`).
 3. `caller.puppet_object(...)` last — the puppet-look of the spawn room
-   lands after the narrative (#1572).
+   lands after the narrative (#1572). The sleeve wakes on the connection
+   that answered the menu (`_menu_session`): with two connections on the
+   account, the one the player typed in, not the account's first (#3958).
+   `already_decanted` wakes them the same way. The other connection gets
+   the decant block, which goes to the account, and stays out of
+   character.
 
 **Abandonment:** the menu's `cmd_on_exit` callback disconnects only the
 session that was actually running the abandoned menu, and only while that
