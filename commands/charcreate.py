@@ -637,11 +637,6 @@ def create_flash_clone(account, old_character):
         except Exception:  # noqa: BLE001 — a blank brain beats a failed decant
             pass
     
-        # Debug: Verify sex was inherited correctly
-        from world.combat.debug import get_splattercast
-        splattercast = get_splattercast()
-        splattercast.msg(f"FLASH_CLONE_SEX_INHERIT: {char.key} inherited sex '{old_character.sex}' from {old_character.key}, current value: '{char.sex}', gender property: '{char.gender}'")
-    
         # INHERIT: death_count from old character
         # The old character's death_count was already incremented at death (at_death())
         # The new clone inherits this value to continue the progression
