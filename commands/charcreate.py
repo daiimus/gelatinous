@@ -87,10 +87,6 @@ class CharCreateEvMenu(EvMenu):
 # HELPER FUNCTIONS
 # =============================================================================
 
-#: How many times `generate_random_template` draws a name before it
-#: lets a taken one stand.
-_NAME_DRAWS = 10
-
 def generate_random_template():
     """
     Generate a random character template with 300 GRIM points distributed.
@@ -99,7 +95,9 @@ def generate_random_template():
         dict: Template with 'grit', 'resonance', 'intellect', 'motorics', 
               'first_name', 'last_name'
     """
-    from world.namebank import FIRST_NAMES_MALE, FIRST_NAMES_FEMALE, LAST_NAMES
+    from world.namebank import (
+        FIRST_NAMES_FEMALE, FIRST_NAMES_MALE, draw_free_name,
+    )
     
     # Randomly pick gender for name selection and character sex
     sex_choices = ['male', 'female', 'ambiguous']
@@ -112,15 +110,12 @@ def generate_random_template():
         use_male = (sex == 'male')
     
     # A sleeve is never offered under a name somebody already goes by,
-    # player or NPC (`name_is_taken`). The banks hold some 265,000
-    # combinations, so a second draw is rare; if every draw were taken
-    # the last one stands, and the decant refuses it when another sleeve
-    # is stored under that key.
-    for _ in range(_NAME_DRAWS):
-        first_name = random.choice(FIRST_NAMES_MALE if use_male else FIRST_NAMES_FEMALE)
-        last_name = random.choice(LAST_NAMES)
-        if not name_is_taken(f"{first_name} {last_name}"):
-            break
+    # player or NPC (`draw_free_name`). If every draw were taken the
+    # last one stands, and the decant refuses it when another sleeve is
+    # stored under that key.
+    first_name, last_name = draw_free_name(
+        FIRST_NAMES_MALE if use_male else FIRST_NAMES_FEMALE
+    )
 
     # Generate GRIM distribution totaling 300 points
     # Use weighted random distribution to create varied but viable templates

@@ -2331,7 +2331,7 @@ def build_successor(blueprint_key, location):
     from world.director.civilians import HUMAN_SKINTONES
     from world.namebank import (
         FIRST_NAMES_MALE, FIRST_NAMES_FEMALE, FIRST_NAMES_AMBIGUOUS,
-        LAST_NAMES,
+        draw_free_name,
     )
     from world.mob_flavor import apply_random_flavor
 
@@ -2341,9 +2341,11 @@ def build_successor(blueprint_key, location):
     sex = choice(["male", "female"])
     if randint(1, 10) <= 2:
         sex = "ambiguous"
-    first = {"male": FIRST_NAMES_MALE, "female": FIRST_NAMES_FEMALE}.get(
-        sex, FIRST_NAMES_AMBIGUOUS)
-    name = f"{choice(first)} {choice(LAST_NAMES)}"
+    # Not a name somebody already goes by, player or NPC (#3955).
+    first, last = draw_free_name(
+        {"male": FIRST_NAMES_MALE, "female": FIRST_NAMES_FEMALE}.get(
+            sex, FIRST_NAMES_AMBIGUOUS))
+    name = f"{first} {last}"
 
     npc = create_object(bp["typeclass"], key=name, location=location,
                         home=location)

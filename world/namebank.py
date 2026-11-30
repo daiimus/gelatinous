@@ -1,4 +1,13 @@
-# NPC Name Bank
+"""
+The name bank, and the function the game's code draws a name from it with.
+
+Players' random respawn sleeves and the NPCs the game generates (new
+residents, civilians) take a first and last name from these lists
+through `draw_free_name`. The numbered scripts under `scripts/builds/`
+that seeded the first residents drew names themselves; they are records
+of builds already run.
+"""
+import random
 
 FIRST_NAMES_MALE = [
     'Aaron',
@@ -1169,3 +1178,44 @@ LAST_NAMES = [
     'Zimmerman',
     'de Jesus',
 ]
+
+
+# How many times a name is drawn before the last draw is allowed to stand.
+NAME_DRAWS = 10
+
+
+def draw_free_name(
+    first_names: list[str], last_names: list[str] | None = None
+) -> tuple[str, str]:
+    """
+    Draw a first and last name that nobody goes by.
+
+    Names stay unique (owner, 2026-11-29, #3950). That holds for a name
+    the game picks as well as one a player types: a random respawn
+    sleeve is not offered under a name in use (#3932), and a generated
+    NPC is not made under one (owner, 2026-11-29, #3955), whether the
+    name belongs to a player or to another NPC.
+
+    The name is drawn again while `name_is_taken`. Even the smallest
+    first-name bank makes some 42,000 combinations with the last names,
+    so a second draw is rare; if every one of `NAME_DRAWS` draws were
+    taken, the last one stands.
+
+    Args:
+        first_names: The bank to draw the first name from.
+        last_names: The bank to draw the last name from; `LAST_NAMES`
+            when not given.
+
+    Returns:
+        The first and last name.
+    """
+    from commands.charcreate import name_is_taken
+
+    if last_names is None:
+        last_names = LAST_NAMES
+    for _ in range(NAME_DRAWS):
+        first = random.choice(first_names)
+        last = random.choice(last_names)
+        if not name_is_taken(f"{first} {last}"):
+            break
+    return first, last

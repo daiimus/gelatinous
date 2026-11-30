@@ -49,9 +49,18 @@ system-to-player messaging should follow these rules.
    An NPC's name is taken in the same way. Owner, 2026-11-29 (#3952),
    asked about a new player typing the first and last name of an NPC
    already living in the colony, with the recommendation that it be
-   refused with the same message: "I concur". The other direction, an
-   NPC created under a name a player already has, was not asked and
-   nothing checks it.
+   refused with the same message: "I concur".
+
+   A name the game picks is drawn again while somebody has it
+   (`draw_free_name` in `world/namebank.py`): the random respawn
+   sleeves, and the NPCs the game generates with a random name (a new
+   resident, a civilian). `build_successor` asks it too, though nothing
+   in the game calls that function. Owner, 2026-11-29 (#3955), asked
+   about a new resident whose random name is one a player already has,
+   and one whose random name is another NPC's, with the recommendation
+   that the game pick another name: "1. Recommendation is valid. 2. Also
+   valid. Good suff." A name staff choose is not checked: the named cast
+   built from blueprints, and a name typed with `@spawnmob`.
 
    If the name is taken by the time the sleeve is created, the player goes
    back to the first-name prompt, and the new name returns them to the
@@ -77,7 +86,7 @@ morgue tag (§4).
 - **Template sleeve** — comes as rolled: its sex is the one it was
   generated with, and the respawn menu does not ask for it
   (`respawn_confirm_template`, #3358). It is not offered under a name in
-  use: `generate_random_template` draws the name again (#3932).
+  use: `draw_free_name` draws the name again (#3932).
 - **Flash-clone option name** — names the sleeve the player will wake up
   as, numeral included (`flash_clone_name`, #3364).
 

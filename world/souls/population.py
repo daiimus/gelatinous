@@ -326,7 +326,7 @@ def generate_resident(lawless=False):
     lawless carrying steel when the colony's poverty called for it."""
     from world import rental
     from world.namebank import (FIRST_NAMES_AMBIGUOUS, FIRST_NAMES_FEMALE,
-                                FIRST_NAMES_MALE, LAST_NAMES)
+                                FIRST_NAMES_MALE, draw_free_name)
     from world.souls import engine
     from world.souls import needs as needs_mod
 
@@ -338,7 +338,8 @@ def generate_resident(lawless=False):
     kind = _PERSONAS["desperate" if lawless else "seeker"]
     bank = choice((FIRST_NAMES_MALE, FIRST_NAMES_FEMALE,
                    FIRST_NAMES_AMBIGUOUS))
-    first, last = choice(bank), choice(LAST_NAMES)
+    # Not a name somebody already goes by, player or NPC (#3955).
+    first, last = draw_free_name(bank)
     name = f"{first} {last}"
     sex = ("male" if bank is FIRST_NAMES_MALE
            else "female" if bank is FIRST_NAMES_FEMALE
