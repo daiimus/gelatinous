@@ -59,7 +59,7 @@ the next reload (#3957). So:
 # made in the container's /tmp and removed when the run ends. (evennia +
 # inflect live in the Docker venv, NOT host python3; the host can only
 # py_compile.) The run is a clean install, as on a pull request: no
-# secret_settings.py, no live data.
+# secret_settings.py, no live data. It takes test labels and nothing else.
 scripts/try_tests.sh <CONTAINER> world.tests.test_foo
 # Read the live game's data through the container shell. This runs the live
 # dir's code on the live database, so it cannot try an unmerged change.
@@ -107,10 +107,15 @@ more than a moment; today only the `bug` command puts any there (#3856).
 After it, check `evennia status` within 30 seconds; if the Server is not
 running, read `server/logs/server.log` and run `evennia start`.
 
-The order is: look, then `scripts/sync_live.sh`, then `@reload`, with nothing
-between the last two. The seconds between them are the only time the live dir
-holds code the game is not running. A reload that somebody else types before
-the script has run restarts the game on the code it was already running.
+The order is: look, then `scripts/sync_live.sh`, then `@reload`. Nothing goes
+between the last two except `collectstatic`, and that only when static files
+changed (`specs/STYLING_SPEC.md`). From the moment the script moves the live
+checkout until the reload, the live dir holds code the game is not running,
+so keep that time as short as the steps allow. The script ends one of two
+ways: the container reads the merged files and the reload is sent at once,
+or it could not show that, it puts the checkout back, and nothing is
+reloaded. A reload that somebody else types before the script has run
+restarts the game on the code it was already running.
 
 A reload pauses the game for everyone in it and clears the `ndb` state on
 every object, so each one needs the owner's go (see `WORKFLOW.md`, Rulings).

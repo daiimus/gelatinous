@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bring the live checkout to the merged master, as the last step before a
-# reload, and wait until the game's container sees the merged files.
+# reload, and wait until the game's container reads the merged files.
 #
 #   scripts/sync_live.sh <live dir> <container>
 #
@@ -17,17 +17,25 @@
 # The wait: a file changed on the host can read as its old content inside
 # the container for some seconds. A reload sent in that time starts the game
 # on old files. So this compares the hash of each changed file on the host
-# with the same file read inside the container, and returns only when every
-# one agrees. The container's working folder is the live folder, as for
-# every `docker exec <container> evennia ...` in AGENTS.md.
+# with the same file read inside the container, and goes on only when every
+# one agrees. It then removes the compiled copy of each changed Python file,
+# because Python trusts a compiled copy by the time and size of its source,
+# not by its content: the reload compiles from the source just compared.
+# The container's working folder is the live folder, as for every
+# `docker exec <container> evennia ...` in AGENTS.md.
 #
-# It only ever moves the live checkout forward, and never discards anything:
-# it stops if the checkout holds a change that is not in git, or a commit
-# master does not have.
+# It ends one of two ways. Either the container reads master, and the reload
+# is sent at once; or it could not show that, the checkout is put back where
+# it was, and nothing is reloaded.
+#
+# It only moves the checkout forward and discards nothing. It stops before
+# changing anything if `git status` shows a change in the checkout, if the
+# checkout holds a commit master does not have, or if master adds a file
+# that is already there (a file git ignores would be overwritten silently).
 
 set -euo pipefail
 
-# Seconds to wait for the container to see the merged files.
+# Seconds to wait for the container to read the merged files.
 WAIT="${SYNC_LIVE_WAIT:-60}"
 
 if [ "$#" -ne 2 ]; then
@@ -58,7 +66,34 @@ if ! git -C "$live" merge-base --is-ancestor "$old" "$new"; then
     exit 3
 fi
 
-paths="$(git -C "$live" -c core.quotepath=off diff --no-renames --name-only "$old" "$new")"
+# The changed paths, one to a line, exactly as they are on disk (-z keeps
+# git from quoting them). A name with a line break in it cannot be handled
+# that way, and is refused.
+changed() {
+    git -C "$live" diff --no-renames --name-only -z "$@" "$old" "$new"
+}
+paths="$(changed | tr '\0' '\n')"
+files="$(changed | tr -cd '\0' | wc -c | tr -d ' ')"
+lines=0
+if [ -n "$paths" ]; then
+    lines="$(printf '%s\n' "$paths" | wc -l | tr -d ' ')"
+fi
+if [ "$files" != "$lines" ]; then
+    echo "A changed file has a line break in its name. Nothing was changed." >&2
+    exit 3
+fi
+
+in_the_way="$(changed --diff-filter=A | tr '\0' '\n' | while IFS= read -r path; do
+    if [ -e "$live/$path" ] || [ -L "$live/$path" ]; then
+        printf '%s\n' "$path"
+    fi
+done)"
+if [ -n "$in_the_way" ]; then
+    echo "Master adds a file that is already in the live checkout and not" >&2
+    echo "in git. It would be overwritten. Nothing was changed:" >&2
+    printf '    %s\n' "$in_the_way" >&2
+    exit 3
+fi
 
 sha256() {
     if command -v sha256sum > /dev/null 2>&1; then
@@ -89,6 +124,31 @@ container_view() {
             fi
         done'
 }
+drop_compiled() {
+    printf '%s\n' "$paths" | docker exec -i "$container" sh -c '
+        while IFS= read -r path; do
+            case "$path" in
+                *.py)
+                    dir="$(dirname "$path")"
+                    base="$(basename "$path" .py)"
+                    rm -f "$dir/__pycache__/$base".*.pyc
+                    ;;
+            esac
+        done'
+}
+put_back() {
+    echo "$1" >&2
+    echo "DO NOT RELOAD: the game would start on old files." >&2
+    if git -C "$live" reset --hard --quiet "$old"; then
+        echo "The live checkout was put back to ${old:0:8}, the commit the" >&2
+        echo "game is running. Nothing was reloaded." >&2
+    else
+        echo "The live checkout could NOT be put back: it is at ${new:0:8}" >&2
+        echo "and the game is running ${old:0:8}. Put it back by hand:" >&2
+        echo "    git -C $live reset --hard $old" >&2
+    fi
+    exit 4
+}
 
 echo "Live checkout ${old:0:8} -> ${new:0:8}. What changes:"
 git -C "$live" -c core.quotepath=off diff --no-renames --name-status "$old" "$new"
@@ -100,14 +160,13 @@ waited=0
 until [ "$(container_view)" = "$want" ]; do
     waited=$((waited + 1))
     if [ "$waited" -ge "$WAIT" ]; then
-        echo "After $WAIT seconds the container still does not read the" >&2
-        echo "merged files. DO NOT RELOAD: the game would start on old" >&2
-        echo "files. The live checkout is at ${new:0:8}; the game is running" >&2
-        echo "${old:0:8}. To put the checkout back:" >&2
-        echo "    git -C $live reset --hard $old" >&2
-        exit 4
+        put_back "After $WAIT seconds the container still does not read the merged files."
     fi
     sleep 1
 done
+
+if ! drop_compiled; then
+    put_back "The compiled copies of the changed files could not be removed."
+fi
 
 echo "The container reads master (${new:0:8}). Send the reload now."
