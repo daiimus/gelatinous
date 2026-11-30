@@ -382,9 +382,13 @@ class TheConnectionThatTypedIsWoken(_RespawnDoor):
         body = ObjectDB.objects.get(db_key="Ilse Varga I")
         self.puppet.assert_called_once_with(earlier, body)
 
-    def test_control_a_note_of_a_connection_that_has_gone_is_not_used(self):
-        # The connection that typed dropped before the decant: the note
-        # names a session that is no longer one of the account's.
+    def test_control_a_note_that_is_not_among_the_connections_is_not_used(self):
+        # `_menu_session` uses the note only when it is among the
+        # account's connections, as sessions compare. Stock sessions
+        # compare by client address, so this stands for a note from
+        # another address; a dropped connection from the same address
+        # would still pass that check. That does not arise at a decant:
+        # the command that runs the node has just noted who typed.
         self.insure()
         with _two_connections(self, typed_on=object()) as earlier:
             self.assertIsNone(charcreate.respawn_flash_clone(self.account, ""))
