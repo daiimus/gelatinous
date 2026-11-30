@@ -18,11 +18,14 @@ from commands import charcreate
 class _Caller:
     """The ndb the nodes read, the lines they send, and what a decant
     node asks an account first (#3932): a free slot, no living sleeve,
-    one connected session."""
+    one connected session. `_evmenu` is None because a real ndb reads
+    None for a name nobody set, and the nodes ask it which connection
+    answered the menu (#3958)."""
     class _NDB:
         def __init__(self):
             self.charcreate_data = {}
             self.charcreate_old_character = None
+            self._evmenu = None
     class _Sessions:
         def all(self): return [object()]
     active_sleeves = ()

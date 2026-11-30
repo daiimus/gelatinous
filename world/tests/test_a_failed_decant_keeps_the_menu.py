@@ -25,6 +25,10 @@ What is pinned here:
   goto-callable re-runs the node EvMenu last ran, and after a failed
   decant that node is the decant, so a stray key would have run it again.
 * **A random sleeve is not offered under a name in use.**
+* **Two connections on one account** (#3958): the new sleeve wakes on the
+  connection that answered the menu, not on the account's first. All
+  three decants, and once through the command stock EvMenu puts on the
+  account, which is where the note of who typed is made.
 
 Harness notes: the nodes are called directly and, in `TheRealMenu`, a real
 `CharCreateEvMenu` is stepped with `parse_input`, which is synchronous.
@@ -32,6 +36,7 @@ Harness notes: the nodes are called directly and, in `TheRealMenu`, a real
 (#3211). `EvenniaTest` gives its account the Developer permission, which
 the slot limit does not apply to, so it is taken off here.
 """
+import contextlib
 from unittest import mock
 
 from django.test import override_settings
@@ -54,6 +59,25 @@ def _is_node(ret):
     """EvMenu shows a `(text, options)` tuple with options; anything else
     (a bare string, None) closes the menu."""
     return isinstance(ret, tuple) and len(ret) == 2 and bool(ret[1])
+
+
+@contextlib.contextmanager
+def _two_connections(case, typed_on=None):
+    """For the length of the block the account has two connections: an
+    earlier one, which the block is given, and the test's own. `typed_on`
+    is the note EvMenu keeps of which connection answered the menu; None
+    for no note. The stand-in connections must be gone before tearDown,
+    which unpuppets every session the account has."""
+    earlier = object()
+    if typed_on is not None:
+        case.account.ndb._evmenu = mock.Mock(_session=typed_on)
+    try:
+        with mock.patch.object(case.account.sessions, "all",
+                               return_value=[earlier, case.session]):
+            yield earlier
+    finally:
+        if typed_on is not None:
+            case.account.ndb._evmenu = None
 
 
 @override_settings(MAX_NR_CHARACTERS=1)
@@ -333,6 +357,41 @@ class TheAccountAlreadyHasItsSleeve(_RespawnDoor):
         self.assertEqual(self.bodies_named("Ilse Varga I"), 1)
 
 
+class TheConnectionThatTypedIsWoken(_RespawnDoor):
+    """Two connections on the account: the new sleeve wakes on the one
+    that answered the menu, not on the account's first (#3958)."""
+
+    def test_a_template_sleeve(self):
+        self.pick()
+        with _two_connections(self, typed_on=self.session):
+            self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+        body = ObjectDB.objects.get(db_key="Ilse Varga I")
+        self.puppet.assert_called_once_with(self.session, body)
+
+    def test_a_flash_clone(self):
+        self.insure()
+        with _two_connections(self, typed_on=self.session):
+            self.assertIsNone(charcreate.respawn_flash_clone(self.account, ""))
+        body = ObjectDB.objects.get(db_key="Jorge Jackson II")
+        self.puppet.assert_called_once_with(self.session, body)
+
+    def test_control_with_no_note_of_who_typed_the_first_connection_is_woken(self):
+        self.pick()
+        with _two_connections(self) as earlier:
+            self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+        body = ObjectDB.objects.get(db_key="Ilse Varga I")
+        self.puppet.assert_called_once_with(earlier, body)
+
+    def test_control_a_note_of_a_connection_that_has_gone_is_not_used(self):
+        # The connection that typed dropped before the decant: the note
+        # names a session that is no longer one of the account's.
+        self.insure()
+        with _two_connections(self, typed_on=object()) as earlier:
+            self.assertIsNone(charcreate.respawn_flash_clone(self.account, ""))
+        body = ObjectDB.objects.get(db_key="Jorge Jackson II")
+        self.puppet.assert_called_once_with(earlier, body)
+
+
 class TheFirstCharacterDoor(_Door):
 
     def setUp(self):
@@ -395,6 +454,18 @@ class TheFirstCharacterDoor(_Door):
         self.assertEqual(self.bodies_named("Vera Halloway I"), 1, "the finished sleeve was removed")
         self.assertEqual(self.puppet.call_count, 2)
 
+    def test_with_two_connections_the_one_that_typed_is_woken(self):
+        with _two_connections(self, typed_on=self.session):
+            self.assertIsNone(charcreate.first_char_finalize(self.account, ""))
+        body = ObjectDB.objects.get(db_key="Vera Halloway I")
+        self.puppet.assert_called_once_with(self.session, body)
+
+    def test_control_with_no_note_of_who_typed_the_first_connection_is_woken(self):
+        with _two_connections(self) as earlier:
+            self.assertIsNone(charcreate.first_char_finalize(self.account, ""))
+        body = ObjectDB.objects.get(db_key="Vera Halloway I")
+        self.puppet.assert_called_once_with(earlier, body)
+
 
 class TheRealMenu(_RespawnDoor):
     """The same, through stock EvMenu: what the menu does with the return."""
@@ -450,6 +521,25 @@ class TheRealMenu(_RespawnDoor):
         self.menu.parse_input("y")
         self.assertEqual(self.bodies_named("Mara Quill I"), 1)
         self.assertIsNone(self.account.ndb._evmenu, "the menu did not close after the decant")
+        self.kick.assert_not_called()
+
+    def test_answered_from_a_second_connection_the_sleeve_wakes_there(self):
+        # The menu was started for one connection and is answered from
+        # another, through the command stock EvMenu puts on the account:
+        # that command is what notes who typed.
+        from evennia.utils.evmenu import CmdEvMenuNode
+        started_on = object()
+        self.menu._session = started_on
+        with mock.patch.object(self.account.sessions, "all",
+                               return_value=[started_on, self.session]):
+            for line in ("1", "y"):
+                cmd = CmdEvMenuNode()
+                cmd.caller, cmd.session, cmd.raw_string = (
+                    self.account, self.session, line)
+                cmd.func()
+        self.assertIsNone(self.account.ndb._evmenu, "the menu did not close")
+        body = ObjectDB.objects.get(db_key="Ilse Varga I")
+        self.puppet.assert_called_once_with(self.session, body)
         self.kick.assert_not_called()
 
     def test_a_sleeve_made_elsewhere_closes_the_menu_and_wakes_them(self):

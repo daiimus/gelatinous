@@ -42,10 +42,13 @@ from world.insurance import (NO_POLICY, NOT_A_DEATH, STILL_ON_THE_TABLE,
 class _Caller:
     """A telnet menu caller: the ndb the nodes read, the lines they send,
     and what the nodes ask an account before a decant (#3932): a free
-    slot, no living sleeve, one connected session."""
+    slot, no living sleeve, one connected session. `_evmenu` is None
+    because a real ndb reads None for a name nobody set, and the nodes
+    ask it which connection answered the menu (#3958)."""
     class _NDB:
         def __init__(self):
             self.charcreate_data = {}
+            self._evmenu = None
     class _Sessions:
         def all(self): return [object()]
     active_sleeves = ()
