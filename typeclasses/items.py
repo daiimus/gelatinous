@@ -2052,7 +2052,7 @@ class Appendage(Item):
         populated at severance by
         :func:`apply_organ_snapshot_overlay`.
         """
-        return self.db.medical_state_at_death
+        return self.db.medical_state_at_death  # probe (#3959), not to be merged
 
     def return_appearance(self, looker, **kwargs):
         """Compose appearance from base desc + carried longdesc + wounds
@@ -3618,7 +3618,7 @@ class SeveredHead(IdentityBearerMixin, Appendage):
         :class:`commands.forensics.CmdAutopsy` once PR-C widens their
         isinstance gates.
         """
-        return self.db.medical_state_at_death
+        return self.db.medical_state_at_death  # probe (#3959), not to be merged
 
     def get_worn_items(self, location=None):
         """The disguise items this head WEARS: what identity counts.

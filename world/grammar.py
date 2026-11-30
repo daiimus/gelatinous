@@ -716,7 +716,7 @@ def transform_pronoun(
         return _FIRST_TO_SECOND.get(key, pronoun.lower())
 
     if target_person == "third":
-        gender_table = _FIRST_TO_THIRD.get(gender, _FIRST_TO_THIRD["neutral"])
+        gender_table = _FIRST_TO_THIRD.get(gender, _FIRST_TO_THIRD["neutral"])  # probe (#3959), not to be merged
         return gender_table.get(key, pronoun.lower())
 
     raise ValueError(
