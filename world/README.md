@@ -20,7 +20,7 @@ Crowd simulation system. `crowd_system.py` works out a room's crowd level, picks
 Shop pricing and inventory logic. `utils.py` reads prototype values, prices with markup, formats currency and moves tokens; `service.py` is the selling a shop's post does, for whoever stands it.
 
 ### tests/
-The game's test suite, covering every system. Tests run inside the game's container: `evennia test --settings settings.py world.tests.<module>` (see `AGENTS.md`).
+The game's test suite, covering every system. Tests run inside the game's container, from a copy of the working tree: `scripts/try_tests.sh <CONTAINER> world.tests.<module>` (see `AGENTS.md`).
 
 ### utils/
 Shared utilities. `boxtable.py` provides table formatting for in-game displays.

@@ -71,7 +71,7 @@ gelatinous/
 ├── world/          # Game systems, data and the test suite (see world/README.md)
 ├── server/         # Evennia server configuration (see server/README.md)
 ├── web/            # Website, web client and forum theme (see web/README.md)
-├── scripts/        # Offline tools: atlas, planning, brand, numbered builds (see each folder's README)
+├── scripts/        # Offline tools: atlas, planning, brand, numbered builds (see each folder's README); try_tests.sh and sync_live.sh (see AGENTS.md)
 ├── specs/          # Design specifications (see specs/README.md)
 ├── tests/          # GMCP websocket wire-format tests
 └── AGENTS.md       # Agent operational reference: conventions, workflow, file map

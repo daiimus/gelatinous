@@ -637,16 +637,19 @@ change a new URL; without them a CSS deploy stays invisible until Cloudflare's
 edge TTL expires, because the file keeps one URL and the edge serves a stale
 copy.
 
-1. Edit `web/static/website/css/custom.css` in the **dev repo** and ship it
-   through the deploy cycle.
-2. Run `collectstatic` in the container so the change gets a new hashed URL:
+1. Edit `web/static/website/css/custom.css` in the **dev repo** and merge it
+   through the deploy cycle. The next two steps wait for the owner's go for
+   the reload, and come after looking at who is connected.
+2. Bring the live checkout to the merged master, then run `collectstatic` in
+   the container so the change gets a new hashed URL:
    ```bash
+   scripts/sync_live.sh <LIVE_DIR> <CONTAINER>
    docker exec <CONTAINER> evennia collectstatic --noinput --settings settings.py
    ```
-3. Reload so templates pick up the refreshed static files. With the owner's
-   go and after looking at who is connected, type `@reload` from a logged-in
-   developer character, then check within 30 seconds that the Server is
-   running (see `AGENTS.md`, "Reload from inside the game"):
+3. Reload at once, so templates pick up the refreshed static files. Type
+   `@reload` from a logged-in developer character, then check within 30
+   seconds that the Server is running (see `AGENTS.md`, "Reload from inside
+   the game"):
    ```bash
    docker exec <CONTAINER> evennia status --settings settings.py
    ```

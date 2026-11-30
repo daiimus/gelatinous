@@ -33,46 +33,56 @@ this guide uses placeholders:
 | Role | Placeholder | Notes |
 |------|-------------|-------|
 | **Dev repo** (edit here) | `<DEV_REPO>` | Default branch `master`. Run all `git` here. |
-| **Live game** (runs here) | `<LIVE_DIR>` | Runs inside Docker container `<CONTAINER>`. Its own git checkout; deployed via hard-reset. **No `git` in the container** — run git on the host. |
+| **Live game** (runs here) | `<LIVE_DIR>` | Runs inside Docker container `<CONTAINER>`. Its own git checkout, brought to the merged master only as the first half of a reload. **No `git` in the container** — run git on the host. |
 
 The container runs code from the **live** dir, not the dev repo. Nothing you
-edit takes effect until it is copied (during iteration) or merged-and-reset
-(for deploy).
+edit takes effect until it is merged, the live dir is brought to the merged
+master, and the game is reloaded.
 
-**Iterating / testing a change:**
+**The live dir holds the code the game is running, and nothing else.** Much
+of the game imports inside functions, so a module nobody has needed since the
+last reload is read from disk the first time the running game needs it. A
+changed file in the live dir, even for the minute a test run takes, can be
+loaded into the running game, which then runs a mix of old and new code until
+the next reload (#3957). So:
+
+- An unmerged file never goes into the live dir. Tests run from a copy.
+- A merged file goes there only when the reload is about to be sent.
+- To ask the running game which code it has, read what it has already loaded
+  (`sys.modules.get(name)`, a function's `__code__.co_names`) and import
+  nothing. An `import` loads the file on disk into the running game, and
+  `inspect.getsource` reads the file on disk, not what is running.
+
+**Trying a change:**
 ```bash
-# 1. Edit in the dev repo, then copy changed files into the live dir
-cp commands/CmdFoo.py <LIVE_DIR>/commands/CmdFoo.py
-# 2. Run tests inside the container (evennia + inflect live in the Docker venv,
-#    NOT host python3; the host can only py_compile)
-docker exec <CONTAINER> evennia test --settings settings.py world
-docker exec <CONTAINER> evennia test --settings settings.py world.tests.test_foo
-# 3. Run Django-dependent Python via the container shell
+# Run tests in the container from a copy of the working tree. The copy is
+# made in the container's /tmp and removed when the run ends. (evennia +
+# inflect live in the Docker venv, NOT host python3; the host can only
+# py_compile.) The run is a clean install, as on a pull request: no
+# secret_settings.py, no live data.
+scripts/try_tests.sh <CONTAINER> world.tests.test_foo
+# Read the live game's data through the container shell. This runs the live
+# dir's code on the live database, so it cannot try an unmerged change.
 docker exec <CONTAINER> evennia shell --settings settings.py -c "..."
-# 4. When the run ends, put the live dir back: restore the files you copied,
-#    delete the ones that are new, and check that status prints nothing
-git -C <LIVE_DIR> checkout -- commands/CmdFoo.py
-git -C <LIVE_DIR> status --short
 ```
-
-Step 4 is not optional. The live dir is what the game loads at its next
-reload, whoever asks for that reload; an unmerged file left there goes live
-with it.
 
 **Deploy cycle (every change, even docs):**
 ```bash
-# issue -> branch -> PR -> merge, then sync the live checkout
+# issue -> branch -> PR -> merge
 gh issue create --label "type: <defect|enhancement|design|question|debt>" --label "area: <subsystem>" ...   # labels: see WORKFLOW.md
 git checkout -b <issue>-<short-desc>
 # ... commit with "Closes #N" in the body ...
 git push -u origin <branch>
 gh pr create ...            # agent both creates AND merges PRs
 gh pr merge <n> --squash --delete-branch
-# hard-reset the live checkout to the merged master (git runs on the host)
-git -C <LIVE_DIR> fetch origin --quiet
-git -C <LIVE_DIR> reset --hard origin/master --quiet
-# reload only when code changed (skip for docs-only), and only with the
-# owner's go: from a developer character logged in to the game, type
+# A merge that changed nothing the game loads (documents, tests, workflow
+# files) ends here: no reload, and the live checkout is left where it is.
+# It catches up at the next reload.
+# When code changed, wait for the owner's go for the reload. With it, bring
+# the live checkout to the merged master (git runs on the host). The script
+# returns once the container reads the merged files.
+scripts/sync_live.sh <LIVE_DIR> <CONTAINER>
+# Then at once, from a developer character logged in to the game, type
 # @reload   (see below), then
 docker exec <CONTAINER> evennia status --settings settings.py   # Portal + Server RUNNING
 ```
@@ -96,6 +106,11 @@ does wait for work on Evennia's own worker pool, and fails if that work takes
 more than a moment; today only the `bug` command puts any there (#3856).
 After it, check `evennia status` within 30 seconds; if the Server is not
 running, read `server/logs/server.log` and run `evennia start`.
+
+The order is: look, then `scripts/sync_live.sh`, then `@reload`, with nothing
+between the last two. The seconds between them are the only time the live dir
+holds code the game is not running. A reload that somebody else types before
+the script has run restarts the game on the code it was already running.
 
 A reload pauses the game for everyone in it and clears the `ndb` state on
 every object, so each one needs the owner's go (see `WORKFLOW.md`, Rulings).
@@ -392,9 +407,11 @@ where the detail is held.
 - Need an interactive menu? `evmenu`. Need custom layout? `evform`.
 - Naming a character in a room broadcast? `msg_room_identity`, not `msg_contents`.
 - Giving an item a description? Set `db.desc`; do not override `return_appearance` to supply it.
-- Running tests? `docker exec <CONTAINER> evennia test --settings settings.py world`.
-- Deploying? issue → branch → PR → squash-merge → hard-reset live → with the
-  owner's go, `@reload` from inside the game (code only) → check `evennia status`.
+- Running tests? `scripts/try_tests.sh <CONTAINER> world.tests.test_foo`. Never
+  copy a file into the live dir.
+- Deploying? issue → branch → PR → squash-merge → (code only) with the owner's
+  go, `scripts/sync_live.sh` and at once `@reload` from inside the game →
+  check `evennia status`.
 - Changing how the game behaves or what a player reads? Propose it and wait
   for the owner's go; a real choice needs a ruling first (`WORKFLOW.md`,
   Rulings).
