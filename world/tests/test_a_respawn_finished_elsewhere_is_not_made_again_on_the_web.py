@@ -1,0 +1,204 @@
+"""A respawn finished somewhere else is not made again on the web (#3931).
+
+A dead player opens the Decant Sleeve page, respawns at another door (the
+telnet menu, another browser), and then submits a card on the page left
+open. Owner, 2026-12-23: no body is made; they land on Manage Sleeves and
+read the line the telnet menu uses, "A sleeve has already been decanted
+for you: NAME." Staff get the same answer instead of a second body.
+
+Before, an ordinary player was stopped only by the slot limit under
+`create_character` and read "internal error", with a traceback in the
+log; a staff account got a second living sleeve.
+
+Every page is opened through the game's real URL configuration. Each
+refusal has a control beside it that shows a real respawn still works.
+"""
+from unittest import mock
+
+from django.test import Client, override_settings
+from django.urls import reverse
+from evennia import create_object
+from evennia.utils.test_resources import EvenniaTest
+
+from commands import charcreate
+from world.insurance import policy_for, restore_policy, void_policy
+
+# A fixed sleeve for "the other door": a rolled name can carry an
+# apostrophe, which a page escapes.
+ELSEWHERE = {'first_name': "Ottilie", 'last_name': "Brandt",
+             'name': "Ottilie Brandt", 'sex': 'female', 'grit': 75,
+             'resonance': 75, 'intellect': 75, 'motorics': 75,
+             'height': 'average', 'build': 'average',
+             'hair_color': None, 'hair_style': None}
+ALREADY = "A sleeve has already been decanted for you: Ottilie Brandt I."
+EXPIRED = "Session expired. Please try again."
+
+
+@override_settings(MAX_NR_CHARACTERS=1)
+class _Page(EvenniaTest):
+    """`self.account2` is an ordinary player; `self.account` carries the
+    Developer permission in every EvenniaTest."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse('character-create')
+        self.manage = reverse('character-manage')
+
+    def dead_body_for(self, account, insured=False):
+        old = create_object("typeclasses.characters.Character",
+                            key="Jorge Jackson I", location=self.room1)
+        account.characters.add(old)
+        self.addCleanup(void_policy, old.sleeve_uid)
+        if insured:
+            restore_policy({"uid": old.sleeve_uid, "buyer_dbref": old.id,
+                            "bought_at": 0, "buyer_key": old.key,
+                            "blueprint_key": None, "account_id": None})
+        old.archive_character(reason="death")
+        return old
+
+    def page_left_open(self, account):
+        """A browser that has loaded the page: the cards are stored."""
+        client = Client()
+        client.force_login(account)
+        self.assertEqual(client.get(self.url).status_code, 200)
+        return client
+
+    def respawn_elsewhere(self, account):
+        """What a decant at the other door leaves: the sleeve, and the
+        pointer to the dead one cleared."""
+        with mock.patch("commands.charcreate.get_start_location",
+                        return_value=self.room2):
+            char = charcreate.create_character_from_template(
+                account, dict(ELSEWHERE), ELSEWHERE['sex'])
+        account.db.last_character = None
+        return char
+
+    def submit(self, client, choice, follow=False):
+        with mock.patch("commands.charcreate.get_start_location",
+                        return_value=self.room2):
+            return client.post(self.url, {'sleeve_choice': choice},
+                               follow=follow)
+
+    def said(self, response):
+        return [str(m) for m in response.wsgi_request._messages]
+
+    def living(self, account):
+        return sorted(c.key for c in account.active_sleeves)
+
+    def bodies(self, account):
+        return len([c for c in account.characters if c])
+
+
+class TheLateSubmit(_Page):
+
+    def test_a_template_card_makes_no_body_and_says_so(self):
+        self.dead_body_for(self.account2)
+        client = self.page_left_open(self.account2)
+        self.respawn_elsewhere(self.account2)
+        before = self.bodies(self.account2)
+        with self.assertNoLogs('evennia', level='ERROR'):
+            response = self.submit(client, 'template_0')
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(self.said(response), [ALREADY])
+        self.assertEqual(self.living(self.account2), ["Ottilie Brandt I"])
+        self.assertEqual(self.bodies(self.account2), before)
+
+    def test_the_page_they_land_on_carries_the_line(self):
+        self.dead_body_for(self.account2)
+        client = self.page_left_open(self.account2)
+        self.respawn_elsewhere(self.account2)
+        response = self.submit(client, 'template_0', follow=True)
+        self.assertEqual(response.redirect_chain, [(self.manage, 302)])
+        html = response.content.decode()
+        self.assertIn(ALREADY, html)
+        self.assertNotIn("internal error", html)
+
+    def test_the_flash_clone_card_gets_the_same_answer(self):
+        self.dead_body_for(self.account2, insured=True)
+        client = self.page_left_open(self.account2)
+        self.respawn_elsewhere(self.account2)
+        before = self.bodies(self.account2)
+        response = self.submit(client, 'flash_clone')
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(self.said(response), [ALREADY])
+        self.assertEqual(self.bodies(self.account2), before)
+
+    def test_staff_get_the_same_answer_and_no_second_body(self):
+        self.assertIsNone(self.account.check_available_slots(),
+                          "the slot check is meant to let this account past")
+        self.dead_body_for(self.account)
+        client = self.page_left_open(self.account)
+        self.respawn_elsewhere(self.account)
+        response = self.submit(client, 'template_0')
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(self.said(response), [ALREADY])
+        self.assertEqual(self.living(self.account), ["Ottilie Brandt I"])
+
+    def test_the_cards_are_dropped(self):
+        self.dead_body_for(self.account2)
+        client = self.page_left_open(self.account2)
+        self.assertTrue(client.session.get('respawn_templates'))
+        self.respawn_elsewhere(self.account2)
+        self.submit(client, 'template_0')
+        self.assertIsNone(client.session.get('respawn_templates'))
+
+    def test_a_sleeve_made_while_the_pointer_stayed_is_answered_too(self):
+        # The sleeve exists and the pointer to the dead one was never
+        # cleared (a decant whose last step failed). The slot check is
+        # what notices; the pointer is cleared so the page stops offering
+        # cards that can only be refused.
+        old = self.dead_body_for(self.account2)
+        client = self.page_left_open(self.account2)
+        self.respawn_elsewhere(self.account2)
+        self.account2.db.last_character = old
+        response = self.submit(client, 'template_0')
+        self.assertEqual(self.said(response), [ALREADY])
+        self.assertEqual(self.living(self.account2), ["Ottilie Brandt I"])
+        self.assertIsNone(self.account2.db.last_character)
+
+    def test_with_no_dead_sleeve_and_no_body_they_start_again(self):
+        old = self.dead_body_for(self.account2)
+        client = self.page_left_open(self.account2)
+        self.account2.characters.remove(old)
+        old.delete()
+        response = self.submit(client, 'template_0')
+        self.assertEqual(response["Location"], self.url)
+        self.assertEqual(self.said(response), [EXPIRED])
+        self.assertEqual(self.living(self.account2), [])
+
+
+class ARespawnStillOwedIsStillMade(_Page):
+    """Controls: the same page, the same cards, nothing finished elsewhere."""
+
+    def test_control_a_template_card(self):
+        self.dead_body_for(self.account2)
+        client = self.page_left_open(self.account2)
+        response = self.submit(client, 'template_0')
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(len(self.living(self.account2)), 1)
+        self.assertIn("decanted successfully", self.said(response)[0])
+        self.assertIsNone(self.account2.db.last_character)
+
+    def test_control_the_flash_clone_card(self):
+        old = self.dead_body_for(self.account2, insured=True)
+        client = self.page_left_open(self.account2)
+        response = self.submit(client, 'flash_clone')
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(self.living(self.account2), ["Jorge Jackson II"])
+        self.assertIsNone(policy_for(old.sleeve_uid), "the record was not spent")
+
+    def test_control_a_template_card_forfeits_the_dead_bodys_record(self):
+        old = self.dead_body_for(self.account2, insured=True)
+        client = self.page_left_open(self.account2)
+        self.submit(client, 'template_0')
+        self.assertIsNone(policy_for(old.sleeve_uid))
+
+    def test_control_the_new_sleeve_died_too_and_the_old_cards_are_taken(self):
+        self.dead_body_for(self.account2)
+        client = self.page_left_open(self.account2)
+        self.respawn_elsewhere(self.account2).archive_character(reason="death")
+        response = self.submit(client, 'template_0')
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(len(self.living(self.account2)), 1)
+        self.assertIn("decanted successfully", self.said(response)[0])

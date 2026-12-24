@@ -152,16 +152,20 @@ class CharacterCreateView(EvenniaCharacterCreateView):
         from world.insurance import PolicyRefused, forfeit_policy
         
         choice = request.POST.get('sleeve_choice')
-        
+
+        # THE PAGE MAY BE OLD (#3931). It was shown while the account was
+        # waiting to respawn; by the time a card is submitted the respawn
+        # may have been finished at another door. So the question the GET
+        # asked is asked again, through the same validated door (#2615),
+        # and a stale pointer is repaired here too. The slot is asked as
+        # well: without a free one the build below is refused anyway, and
+        # the player would be shown that refusal as an internal error.
+        old_character = account.respawn_candidate()
+        if old_character is None or account.check_available_slots():
+            return self.nothing_to_respawn(request, account)
+
         try:
             if choice == 'flash_clone':
-                # Create flash clone. The same validated door the GET used
-                # (#2615), so a stale pointer is repaired here too.
-                old_character = account.respawn_candidate()
-                if not old_character:
-                    messages.error(request, "Flash clone source not found.")
-                    return HttpResponseRedirect(self.success_url)
-                
                 # Flash clone inherits sex from old character automatically
                 # No need to override - create_flash_clone() handles inheritance
                 character = create_flash_clone(account, old_character)
@@ -191,11 +195,8 @@ class CharacterCreateView(EvenniaCharacterCreateView):
                 character = create_character_from_template(account, template, template_sex)
 
                 # A fresh start after an insured death spends the policy
-                # (#3667, Q5): the dead body's own record goes. Read before
-                # last_character is cleared below.
-                old_character = account.db.last_character
-                if old_character:
-                    forfeit_policy(old_character)
+                # (#3667, Q5): the dead body's own record goes.
+                forfeit_policy(old_character)
                 
                 messages.success(
                     request,
@@ -257,6 +258,41 @@ class CharacterCreateView(EvenniaCharacterCreateView):
             )
             return HttpResponseRedirect(self.success_url)
     
+    def nothing_to_respawn(self, request, account):
+        """
+        Answer a respawn choice from an account that has no respawn to make.
+
+        Owner, 2026-12-23 (#3931), asked about a player who respawns
+        somewhere else and then submits a card on the page left open: no
+        body is made, they land on Manage Sleeves, and they read the line
+        the telnet menu uses for the same thing (`already_decanted` in
+        commands/charcreate.py). Staff get the same answer instead of a
+        second body: what is asked is whether a respawn is still owed,
+        not whether the account may hold another sleeve.
+        """
+        request.session.pop('respawn_templates', None)
+        sleeves = account.active_sleeves
+        if not sleeves:
+            # No respawn owed and no body either: the dead sleeve went
+            # away while the page sat open. The create page shows whatever
+            # applies now.
+            messages.error(request, "Session expired. Please try again.")
+            return HttpResponseRedirect(reverse_lazy('character-create'))
+        # With a living sleeve there is nothing left to respawn from, as
+        # after any finished respawn; the next death sets it again. The
+        # telnet menu clears it at the same point. Left set, this page
+        # would go on offering cards that can only be refused.
+        account.db.last_character = None
+        if len(sleeves) == 1:
+            messages.warning(
+                request,
+                f"A sleeve has already been decanted for you: {sleeves[0].key}."
+            )
+        else:
+            # More than one (staff): the telnet menu's line for it.
+            messages.warning(request, "You already have living sleeves.")
+        return HttpResponseRedirect(self.success_url)
+
     def form_valid(self, form):
         """
         Handle character creation with GRIM stats and name structure.
