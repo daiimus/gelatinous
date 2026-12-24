@@ -18,6 +18,11 @@ session: the line went to the account, so the session running the decant
 printed that it was decanting "in another session" (#3977; owner,
 2026-12-24, shown that with the recommendation that only the window that
 just connected gets it: "Sure.").
+
+And when there is no other session at all (the connection that ran the
+menu dropped, and the player has logged in again), nobody is told about
+one: the menu is shown again, where they left off (#3980; owner,
+2026-12-24, shown that with that recommendation: "Sure.").
 """
 
 from unittest import TestCase
@@ -45,14 +50,17 @@ class TestASecondTabDoesNotRestartChargen(TestCase):
 
     def test_a_live_menu_blocks_a_second_chargen(self):
         acc = _account(active=(), menu=MagicMock())
+        arrived = MagicMock()
+        acc.sessions.all.return_value = [MagicMock(), arrived]   # a second tab
         with patch("commands.charcreate.start_character_creation") as start:
-            acc.at_post_login(session=MagicMock())
+            acc.at_post_login(session=arrived)
         start.assert_not_called()
         acc.msg.assert_called()
 
     def test_the_session_that_just_arrived_is_told_where_the_decant_is(self):
         acc = _account(active=(), menu=MagicMock())
         arrived = MagicMock()
+        acc.sessions.all.return_value = [MagicMock(), arrived]   # a second tab
         with patch("commands.charcreate.start_character_creation"):
             acc.at_post_login(session=arrived)
         said = " ".join(str(c.args[0]) for c in acc.msg.call_args_list if c.args)
@@ -114,3 +122,86 @@ class TestOnlyTheNewConnectionReadsIt(EvenniaTest):
         self.player.msg("to the account")
         self.assertIn("to the account", self.texts_sent_to(self.decanting))
         self.assertIn("to the account", self.texts_sent_to(self.arrived))
+
+
+class TestReconnectingAloneShowsTheMenuAgain(EvenniaTest):
+    """A real account and the real menu. `self.connected` is who is
+    connected on the account at the moment; stand-in sessions are plain
+    Mocks (see above)."""
+
+    WELCOME = "CHARACTER INITIALIZATION PROTOCOL"
+    NAME_PROMPT = "IDENTITY VERIFICATION"
+
+    def setUp(self):
+        super().setUp()
+        self.player = self.account2                     # no sleeve of its own
+        self.assertEqual(list(self.player.active_sleeves), [])
+        self.connected = []
+        patcher = patch.object(self.player.sessions, "all",
+                               side_effect=lambda: list(self.connected))
+        patcher.start(); self.addCleanup(patcher.stop)
+        patcher = patch.object(self.player, "_send_to_connect_channel")
+        patcher.start(); self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        menu = self.player.ndb._evmenu
+        if menu:
+            menu.close_menu()       # while the stand-in sessions still stand
+        super().tearDown()
+
+    def log_in(self):
+        session = Mock()
+        session.protocol_flags = {}          # the menu reads the screen width
+        self.connected.append(session)
+        self.player.at_post_login(session=session)
+        return session
+
+    def drop(self, session):
+        self.connected.remove(session)
+
+    def texts_sent_to(self, session):
+        return [str(c.kwargs.get("text")) for c in session.data_out.call_args_list
+                if c.kwargs.get("text") is not None]
+
+    def shown(self, session, fragment):
+        return any(fragment in t for t in self.texts_sent_to(session))
+
+    def test_control_a_first_login_starts_the_menu(self):
+        first = self.log_in()
+        self.assertIsNotNone(self.player.ndb._evmenu)
+        self.assertTrue(self.shown(first, self.WELCOME), self.texts_sent_to(first))
+
+    def test_the_returning_player_is_shown_the_menu_and_no_notice(self):
+        first = self.log_in()
+        self.drop(first)
+        back = self.log_in()
+        self.assertTrue(self.shown(back, self.WELCOME), self.texts_sent_to(back))
+        self.assertFalse(self.shown(back, NOTICE), self.texts_sent_to(back))
+
+    def test_it_is_the_same_menu_at_the_step_where_they_left_off(self):
+        first = self.log_in()
+        menu = self.player.ndb._evmenu
+        menu.parse_input("")                     # Enter: on to the name prompt
+        self.assertTrue(self.shown(first, self.NAME_PROMPT))
+        self.drop(first)
+        back = self.log_in()
+        self.assertIs(self.player.ndb._evmenu, menu, "a new menu was started")
+        self.assertTrue(self.shown(back, self.NAME_PROMPT), self.texts_sent_to(back))
+        self.assertFalse(self.shown(back, self.WELCOME))
+
+    def test_the_menu_then_answers_the_returning_connection(self):
+        first = self.log_in()
+        self.drop(first)
+        back = self.log_in()
+        self.assertIs(self.player.ndb._evmenu._session, back)
+        self.player.ndb._evmenu.parse_input("")
+        self.assertTrue(self.shown(back, self.NAME_PROMPT), self.texts_sent_to(back))
+        self.assertFalse(self.shown(first, self.NAME_PROMPT))
+
+    def test_control_beside_a_live_connection_the_notice_is_given(self):
+        first = self.log_in()
+        second = self.log_in()
+        self.assertTrue(self.shown(second, NOTICE), self.texts_sent_to(second))
+        self.assertFalse(self.shown(second, self.WELCOME))
+        self.assertFalse(self.shown(first, NOTICE))
+        self.assertIsNot(self.player.ndb._evmenu._session, second)

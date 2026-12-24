@@ -343,7 +343,20 @@ class Account(DefaultAccount):
         # message to the account goes to every connection, and the one
         # running the decant read that it was decanting "in another
         # session" (#3977).
-        if not active_chars and getattr(self.ndb, "_evmenu", None):
+        menu = getattr(self.ndb, "_evmenu", None)
+        if not active_chars and menu:
+            # THE CONNECTION THAT RAN THE DECANT MAY BE GONE (#3980).
+            # Nothing closes a menu when its connection drops, so a
+            # player who lost theirs and logged in again, alone, was told
+            # about "another session" that did not exist, and the menu
+            # stayed silent until they typed. With nobody else connected
+            # on the account the menu is theirs: it is pointed at this
+            # session and shown again, at the step they left off.
+            others = [s for s in self.sessions.all() if s is not session]
+            if session is not None and not others:
+                menu._session = session
+                menu.display_nodetext()
+                return
             self.msg(
                 "|yYou're already decanting a sleeve in another "
                 "session.|n Finish there, or disconnect it and "

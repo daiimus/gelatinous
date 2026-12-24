@@ -24,6 +24,11 @@ system-to-player messaging should follow these rules.
      message instead of a restart, so a second tab cannot tear down a
      decant in progress (#2625). The message goes to the session that
      just connected and not to the one running the decant (#3977).
+   - Zero sleeves with a menu still attached and nobody else connected
+     on the account (the connection that ran it dropped; nothing closes a
+     menu when that happens) → the menu is shown again to the returning
+     session, at the step where they left off, and no message is given
+     (#3980).
    - Exactly one live sleeve → auto-puppet.
    - Two or more → the sleeve picker, scoped to the live ones (#2614).
 
