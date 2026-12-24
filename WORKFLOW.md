@@ -182,6 +182,27 @@ What the board was for is done with the issues:
 - **An issue that is a roadmap phase** says so in its text, naming the
   roadmap and the phase (see Anti-drift below).
 
+## Finish what is opened
+
+Owner, 2026-12-23, after the analysis of one issue had turned into three open
+issues: "We keep opening new issues and abandoning them half-way through the
+process. I'd like to clean up our messes after we make them not just bounce
+from shiny penny to shiny penny."
+
+How it is applied (a working rule, not his words):
+
+- A fault found while fixing something is fixed next, as its own change,
+  before any unrelated work starts. Filing it and moving on is what the
+  instruction is against.
+- "What is next" is the oldest thing our own recent work left half-done. A
+  fresh pick from the backlog comes after that.
+- No sweep, audit or analysis-only pass that produces findings while earlier
+  findings sit unstarted.
+
+This is about the order of work. "One issue, one fix" (`AGENTS.md`) still
+holds: separate changes stay separate changes, and a fault that needs a ruling
+still waits for it.
+
 ## Anti-drift: the one rule that would have caught the last three
 
 **Every roadmap phase gets exactly one issue, and the phase status and the
