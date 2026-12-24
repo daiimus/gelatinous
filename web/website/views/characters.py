@@ -66,7 +66,7 @@ class CharacterCreateView(EvenniaCharacterCreateView):
                 f"Archive an existing sleeve before creating a new one."
             )
             messages.error(request, error_msg)
-            return HttpResponseRedirect(reverse_lazy('character-manage-list'))
+            return HttpResponseRedirect(reverse_lazy('character-manage'))
         
         # Debug: Add info to context to display on page
         debug_info = {

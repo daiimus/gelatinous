@@ -106,6 +106,7 @@ Neither door offers a sex choice (#3358, owner ruling A, 2026-09-13). A template
 ## Character limit and superusers
 
 - `at_character_limit` (typeclasses/accounts.py) counts `active_sleeves` (tag-indexed) against `MAX_NR_CHARACTERS`. It drives the "Decant Sleeve" menu item: the item is hidden when the account is at the limit.
+- `CharacterCreateView.get` asks first whether the account is waiting to respawn (`respawn_candidate()`) and, if it is, shows the respawn page. Otherwise an account whose living sleeves are at the limit is told so and sent to Manage Sleeves (#3964). That is what a player gets who opens the Decant Sleeve page by a typed address, by the back button, or by reloading it after respawning at the other door. A body that is dying and not yet archived counts as a living sleeve here.
 - Neither `at_character_limit` nor the web create view's own limit check has a superuser bypass. `Account.check_available_slots` still lets superusers and Developers past the slot limit.
 - Reason: superusers are meant for administrative access, not regular play, so a superuser backup account is subject to the same rules as regular players.
 
