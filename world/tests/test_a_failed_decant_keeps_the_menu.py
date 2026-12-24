@@ -18,7 +18,9 @@ What is pinned here:
 * **The account already has its living sleeve** (made on the website while
   the telnet menu sat open; owner ruling 2026-11-29): the menu says so,
   closes, and wakes them in it, in the session that typed. The same when
-  the sleeve was made by this step and a later one failed.
+  the sleeve was made by this step and a later one failed. Staff are
+  answered the same way (owner, 2026-12-23, #3971), except for a respawn
+  still owed while the account holds another living sleeve.
 * **A flash clone is all or nothing**, the re-issue of a standing record
   included: if that fails, no clone is left and the record is back on file.
 * **`_respawn_process_choice` always names a node.** A None from a
@@ -334,11 +336,6 @@ class TheAccountAlreadyHasItsSleeve(_RespawnDoor):
         self.assertEqual(self.puppet.call_args_list,
                          [mock.call(self.session, body), mock.call(self.session, body)])
 
-    def test_staff_are_not_held_to_the_slot_limit(self):
-        self.living_sleeve()
-        self.account.permissions.add("Developer")
-        self.assertFalse(charcreate._has_its_sleeve_already(self.account))
-
     def test_a_failure_after_the_sleeve_exists_ends_the_menu_in_it(self):
         self.pick()
         self.puppet.side_effect = [RuntimeError("boom"), None]
@@ -354,6 +351,68 @@ class TheAccountAlreadyHasItsSleeve(_RespawnDoor):
         self.puppet.side_effect = RuntimeError("boom")
         self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
         self.assertTrue(self.heard("Reconnect to wake in it"), self.seen)
+        self.assertEqual(self.bodies_named("Ilse Varga I"), 1)
+
+
+class StaffAreAnsweredLikeAnyoneElse(_RespawnDoor):
+    """Owner, 2026-12-23 (#3971): the menu treats staff the same as
+    everyone. The slot limit does not apply to a staff account, so the
+    question cannot be the slot check alone: it is whether a respawn is
+    still owed."""
+
+    def setUp(self):
+        super().setUp()
+        self.account.permissions.add("Developer")
+
+    def finished_on_the_website(self, key="Web Made I"):
+        """What the website leaves: the sleeve, and nothing owed."""
+        body = self.living_sleeve(key)
+        self.account.db.last_character = None
+        self.assertIsNone(self.account.check_available_slots(),
+                          "harness: the slot check is meant to let staff past")
+        return body
+
+    def test_a_pick_goes_to_the_closing_node(self):
+        self.finished_on_the_website()
+        self.assertTrue(charcreate._has_its_sleeve_already(self.account))
+        self.assertEqual(charcreate._respawn_process_choice(self.account, "1"),
+                         "already_decanted")
+
+    def test_the_decant_nodes_make_no_second_body(self):
+        body = self.finished_on_the_website()
+        self.pick(); self.insure()
+        self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+        self.assertEqual(self.bodies_named("Ilse Varga I"), 0)
+        self.account.ndb.charcreate_old_character = self.old
+        self.assertIsNone(charcreate.respawn_flash_clone(self.account, ""))
+        self.assertEqual(self.bodies_named("Jorge Jackson II"), 0)
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(self.session, body), mock.call(self.session, body)])
+        self.assertTrue(self.heard("A sleeve has already been decanted for you"), self.seen)
+
+    def test_with_several_living_sleeves_they_are_shown_them_and_not_woken(self):
+        self.finished_on_the_website()
+        self.finished_on_the_website("Web Made Too I")
+        self.pick()
+        self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+        self.assertEqual(self.bodies_named("Ilse Varga I"), 0)
+        self.assertTrue(self.heard("You already have living sleeves"), self.seen)
+        self.puppet.assert_not_called()
+
+    def test_control_a_respawn_still_owed_beside_another_living_sleeve_is_made(self):
+        # Staff may hold several sleeves. One dying while another lives is
+        # still owed its respawn: the pointer the death set is still there.
+        self.living_sleeve()
+        self.assertEqual(self.account.db.last_character, self.old)
+        self.assertFalse(charcreate._has_its_sleeve_already(self.account))
+        self.pick()
+        self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+        self.assertEqual(self.bodies_named("Ilse Varga I"), 1)
+
+    def test_control_with_no_living_sleeve_staff_decant_as_before(self):
+        self.assertFalse(charcreate._has_its_sleeve_already(self.account))
+        self.pick()
+        self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
         self.assertEqual(self.bodies_named("Ilse Varga I"), 1)
 
 
@@ -451,6 +510,16 @@ class TheFirstCharacterDoor(_Door):
         self.assertEqual(self.bodies_named("Vera Halloway I"), 0)
         self.puppet.assert_called_once_with(self.session, body)
         self.assertTrue(self.heard("A sleeve has already been decanted for you"), self.seen)
+
+    def test_staff_whose_first_character_was_made_elsewhere_are_woken_too(self):
+        # The slot limit does not apply to staff (#3971): the question is
+        # whether there is a decant left to make.
+        self.account.permissions.add("Developer")
+        body = self.living_sleeve()
+        self.assertIsNone(self.account.check_available_slots())
+        self.assertIsNone(charcreate.first_char_finalize(self.account, ""))
+        self.assertEqual(self.bodies_named("Vera Halloway I"), 0)
+        self.puppet.assert_called_once_with(self.session, body)
 
     def test_a_failure_after_the_sleeve_exists_ends_the_menu_in_it(self):
         self.puppet.side_effect = [RuntimeError("boom"), None]

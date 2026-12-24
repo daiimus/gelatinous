@@ -108,12 +108,25 @@ when it does not simply succeed:
   recommendation: "Agreed." The respawn menu checks at the pick and again
   at the decant. The first-character menu does the same at its last step;
   that case was not put to the owner.
+  What is checked (`_has_its_sleeve_already`): the account has a living
+  sleeve, and either is owed no respawn (`Account.respawn_owed()`) or has
+  no free slot. The website asks the same before it acts on a card
+  (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting), so one state of
+  an account gets one answer at both doors. Staff are answered like
+  anybody else: owner, 2026-12-23 (#3971), shown a staff account that
+  finishes its respawn on the website and then picks a sleeve in the menu
+  still open, with the recommendation that the menu treats staff the same
+  as everyone: "You may." With several living sleeves the menu shows them
+  and wakes nobody. One staff case still decants: a respawn owed while the
+  account holds another living sleeve, since staff may hold several.
 - **The sleeve was made and a later step failed** (the move, the banner,
   the puppet). The error is shown and the menu ends the same way, in the
   sleeve; the choice is not offered again. Not put to the owner.
 
-Staff are not held to the slot limit, so the second case never applies to
-them.
+A staff account that is in the menu because a body it was puppeting died,
+when that body belongs to another account, is owed nothing itself (the
+respawn is recorded on the owning account). If it has a living sleeve of its
+own it is answered by the second case and woken in that sleeve.
 
 ## 2 · Finalize ordering — move BEFORE puppet
 
