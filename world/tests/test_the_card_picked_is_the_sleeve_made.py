@@ -38,7 +38,7 @@ from evennia import create_object
 from evennia.utils.test_resources import EvenniaTest
 
 from commands import charcreate
-from web.website.views.characters import MSG_CARDS_GONE, RESPAWN_ROLLS_KEPT
+from web.website.views.characters import MSG_PAGE_STALE, RESPAWN_ROLLS_KEPT
 from world.insurance import restore_policy, void_policy
 
 # Three to a load, in the order the loads are made.
@@ -187,13 +187,13 @@ class CardsThatAreGone(_Page):
         self.open_a_tab()
         response = self.pick(self.url + "?")
         self.assertEqual(response["Location"], self.url)
-        self.assertEqual(self.said(response), [MSG_CARDS_GONE])
+        self.assertEqual(self.said(response), [MSG_PAGE_STALE])
         self.assertEqual(self.living(), [])
 
     def test_a_form_that_names_an_unknown_load(self):
         self.open_a_tab()
         response = self.pick(self.url + "?roll=" + "0" * 16)
-        self.assertEqual(self.said(response), [MSG_CARDS_GONE])
+        self.assertEqual(self.said(response), [MSG_PAGE_STALE])
         self.assertEqual(self.living(), [])
 
     def test_only_the_most_recent_loads_keep_their_cards(self):
@@ -202,7 +202,7 @@ class CardsThatAreGone(_Page):
         self.assertEqual(list(self.browser.session['respawn_rolls']),
                          [self.load_named_by(address) for address in kept])
         response = self.pick(oldest)
-        self.assertEqual(self.said(response), [MSG_CARDS_GONE])
+        self.assertEqual(self.said(response), [MSG_PAGE_STALE])
         self.assertEqual(self.living(), [])
 
     def test_the_oldest_load_still_kept_can_be_picked(self):
@@ -251,7 +251,7 @@ class TheCloneCard(_Page):
         self.die_again_elsewhere()
         response = self.submit(address, 'flash_clone')
         self.assertEqual(response["Location"], self.url)
-        self.assertEqual(self.said(response), [MSG_CARDS_GONE])
+        self.assertEqual(self.said(response), [MSG_PAGE_STALE])
         self.assertEqual(self.living(), [])
 
     def test_control_the_page_loaded_after_that_death_clones_its_sleeve(self):
@@ -265,5 +265,5 @@ class TheCloneCard(_Page):
     def test_a_clone_form_that_names_no_load(self):
         self.open_a_tab()
         response = self.submit(self.url + "?", 'flash_clone')
-        self.assertEqual(self.said(response), [MSG_CARDS_GONE])
+        self.assertEqual(self.said(response), [MSG_PAGE_STALE])
         self.assertEqual(self.living(), [])
