@@ -32,8 +32,10 @@ from web.website import forms
 # its submit is told the session expired.
 RESPAWN_ROLLS_KEPT = 5
 
-# What a form is told when the cards it was shown are no longer kept.
-MSG_CARDS_GONE = "Session expired. Please try again."
+# What a form is told when the page it came from is out of date: the cards
+# it was shown are no longer kept, or it is the manual form and the account
+# is now owed a respawn.
+MSG_PAGE_STALE = "Session expired. Please try again."
 
 
 class CharacterCreateView(EvenniaCharacterCreateView):
@@ -175,7 +177,18 @@ class CharacterCreateView(EvenniaCharacterCreateView):
         if 'sleeve_choice' in request.POST:
             return self.handle_respawn_submission(request, account)
         else:
-            # First character form submission
+            # First character form submission.
+            #
+            # THE FORM MAY BE OLD (#3973). The manual form is for an
+            # account that is owed no respawn; the GET shows the respawn
+            # page to one that is. A form loaded earlier and submitted
+            # after a death would build the next sleeve by hand where the
+            # respawn offers rolled cards, and leave the respawn recorded
+            # as owed beside it. Asked with `respawn_owed()`, which only
+            # reads (see `handle_respawn_submission`).
+            if account.respawn_owed():
+                messages.error(request, MSG_PAGE_STALE)
+                return HttpResponseRedirect(reverse_lazy('character-create'))
             return super().post(request, *args, **kwargs)
     
     def handle_respawn_submission(self, request, account):
@@ -209,7 +222,7 @@ class CharacterCreateView(EvenniaCharacterCreateView):
             roll = (request.session.get('respawn_rolls') or {}).get(
                 request.GET.get('roll'))
             if not roll:
-                messages.error(request, MSG_CARDS_GONE)
+                messages.error(request, MSG_PAGE_STALE)
                 return HttpResponseRedirect(reverse_lazy('character-create'))
 
             if choice == 'flash_clone':
@@ -223,7 +236,7 @@ class CharacterCreateView(EvenniaCharacterCreateView):
                 # sleeve to clone is a different one, and this page's card
                 # no longer says who the player would wake as.
                 if roll.get('clone_of') != old_character.id:
-                    messages.error(request, MSG_CARDS_GONE)
+                    messages.error(request, MSG_PAGE_STALE)
                     return HttpResponseRedirect(
                         reverse_lazy('character-create'))
                 
