@@ -82,7 +82,7 @@ morgue tag (§4).
   sleeve policy; otherwise the respawn menu shows the refusal in its place.
   `create_flash_clone` asks the same question again before it builds the
   clone, and also refuses while the dead body's death progression is still
-  running ("That sleeve is still on the table.").
+  running ("That sleeve is still dying. Try again in a minute or two.").
 - **Template sleeve** — comes as rolled: its sex is the one it was
   generated with, and the respawn menu does not ask for it
   (`respawn_confirm_template`, #3358). It is not offered under a name in

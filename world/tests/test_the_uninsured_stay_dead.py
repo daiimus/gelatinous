@@ -4,7 +4,7 @@ body's own policy or it does not happen, at both doors.
 What is pinned here, each with a control that shows the opposite:
 
 * `create_flash_clone` refuses an uninsured death, a shelved body, and a
-  body still on the table; the record is taken BEFORE the body is built
+  body that is still dying; the record is taken BEFORE the body is built
   and put back when the build fails, with no half-built body left behind.
 * A standing (perpetual) record is re-issued in the clone's name.
 * The telnet menu refuses choice [4] at the goto-callable and the node's
@@ -33,7 +33,7 @@ from evennia.utils.test_resources import EvenniaCommandTest
 
 from commands import charcreate
 from commands.CmdInsure import CmdInsure
-from world.insurance import (NO_POLICY, NOT_A_DEATH, STILL_ON_THE_TABLE,
+from world.insurance import (NO_POLICY, NOT_A_DEATH, STILL_DYING,
                              PolicyRefused, _row_for, covers, flash_clone_refusal,
                              forfeit_policy, grant_perpetual, policy_for,
                              renew_perpetual, restore_policy, revoke_perpetual,
@@ -117,13 +117,13 @@ class TheGate(_Gate):
         self.assertEqual(str(cm.exception), NOT_A_DEATH)
         self.assertTrue(covers(self.old), "a refused shelve spent the record")
 
-    def test_a_body_still_on_the_table_waits(self):
+    def test_a_body_that_is_still_dying_waits(self):
         self.insure(); self.die()
         create_script("evennia.scripts.scripts.DefaultScript",
                       key="death_progression", obj=self.old, autostart=False)
         with self.assertRaises(PolicyRefused) as cm:
             self.clone()
-        self.assertEqual(str(cm.exception), STILL_ON_THE_TABLE)
+        self.assertEqual(str(cm.exception), STILL_DYING)
         self.assertTrue(covers(self.old))
 
     def test_a_failed_create_puts_the_record_back(self):
@@ -379,7 +379,9 @@ class TheShelf(_Gate):
                       key="death_progression", obj=self.old, autostart=False)
         response = self.shelve(self.old)
         self.assertFalse(self.old.is_archived)
-        self.assertIn("on the table", " ".join(self.messages_of(response)))
+        self.assertEqual(self.messages_of(response),
+                         ["Jorge Jackson I is dying and can't be archived. The "
+                          "death will be recorded on its own in a minute or two."])
 
 
 class TheStaffVerb(_Gate):
