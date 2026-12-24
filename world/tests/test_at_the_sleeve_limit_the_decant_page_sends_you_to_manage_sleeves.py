@@ -12,7 +12,7 @@ followed to the page the player lands on.
 """
 from unittest import mock
 
-from django.test import Client
+from django.test import Client, override_settings
 from django.urls import reverse
 from evennia.utils.test_resources import EvenniaTest
 
@@ -20,7 +20,16 @@ from commands import charcreate
 
 LIMIT_LINE = "You already have the maximum of 1 active character(s)."
 
+# A fixed sleeve, not a rolled one: the page escapes an apostrophe, and the
+# name bank has two last names with one.
+SLEEVE = {'first_name': "Ottilie", 'last_name': "Brandt",
+          'name': "Ottilie Brandt", 'sex': 'female', 'grit': 75,
+          'resonance': 75, 'intellect': 75, 'motorics': 75,
+          'height': 'average', 'build': 'average',
+          'hair_color': None, 'hair_style': None}
 
+
+@override_settings(MAX_NR_CHARACTERS=1)
 class AtTheLimit(EvenniaTest):
 
     def setUp(self):
@@ -37,7 +46,7 @@ class AtTheLimit(EvenniaTest):
         with mock.patch("commands.charcreate.get_start_location",
                         return_value=self.room2):
             return charcreate.create_character_from_template(
-                account, charcreate.generate_random_template(), "female")
+                account, dict(SLEEVE), SLEEVE['sex'])
 
     # `self.account2` is an ordinary player. `self.account` carries the
     # Developer permission in every EvenniaTest.
@@ -50,13 +59,13 @@ class AtTheLimit(EvenniaTest):
         self.assertEqual(response["Location"], self.manage)
 
     def test_the_page_they_land_on_says_why(self):
-        sleeve = self.give_a_living_sleeve(self.account2)
+        self.give_a_living_sleeve(self.account2)
         response = self.browser(self.account2).get(self.url, follow=True)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.redirect_chain, [(self.manage, 302)])
         html = response.content.decode()
         self.assertIn(LIMIT_LINE, html)
-        self.assertIn(sleeve.key, html)      # it is Manage Sleeves, with theirs
+        self.assertIn("Ottilie Brandt I", html)   # Manage Sleeves, with theirs
 
     def test_staff_are_sent_there_too(self):
         # The page's own limit check has no staff bypass
