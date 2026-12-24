@@ -154,6 +154,23 @@ class CharacterCreateView(EvenniaCharacterCreateView):
         choice = request.POST.get('sleeve_choice')
         
         try:
+            # THE PAGE MAY BE OLD (#3931). It was shown while the account
+            # was waiting to respawn; by the time a card is submitted the
+            # respawn may have been finished at another door. An account
+            # that has its living sleeve and is owed no respawn is told
+            # so. So is one with no free slot: the build below would be
+            # refused anyway, and that refusal used to reach the player as
+            # an internal error.
+            #
+            # The question is asked with `respawn_owed()`, which only
+            # reads. `respawn_candidate()` would clear a pointer it found
+            # naming a living sleeve, and a death being archived on the
+            # game's thread looks like exactly that for a moment.
+            sleeves = account.active_sleeves
+            if sleeves and (not account.respawn_owed()
+                            or account.check_available_slots()):
+                return self.already_decanted(request, sleeves)
+
             if choice == 'flash_clone':
                 # Create flash clone. The same validated door the GET used
                 # (#2615), so a stale pointer is repaired here too.
@@ -257,6 +274,38 @@ class CharacterCreateView(EvenniaCharacterCreateView):
             )
             return HttpResponseRedirect(self.success_url)
     
+    def already_decanted(self, request, sleeves):
+        """
+        Answer a respawn choice from an account that has its living sleeve.
+
+        Owner, 2026-12-23 (#3931), asked about a player who respawns
+        somewhere else and then submits a card on the page left open: no
+        body is made, they land on Manage Sleeves, and they read the line
+        the telnet menu uses for the same thing (`already_decanted` in
+        commands/charcreate.py). Staff get the same answer instead of a
+        second body: what is asked is whether a respawn is still owed,
+        not whether the account may hold another sleeve.
+
+        `last_character` is left alone here. The telnet menu clears it at
+        this point; it runs on the game's own thread. A page runs on a web
+        thread beside it, where a second submit can arrive while the first
+        is still building its sleeve, and a clear made then would outlive
+        a build that failed.
+
+        Args:
+            sleeves (list): The account's living sleeves, at least one.
+        """
+        request.session.pop('respawn_templates', None)
+        if len(sleeves) == 1:
+            messages.warning(
+                request,
+                f"A sleeve has already been decanted for you: {sleeves[0].key}."
+            )
+        else:
+            # More than one (staff): the telnet menu's line for it.
+            messages.warning(request, "You already have living sleeves.")
+        return HttpResponseRedirect(self.success_url)
+
     def form_valid(self, form):
         """
         Handle character creation with GRIM stats and name structure.
