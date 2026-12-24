@@ -20,6 +20,7 @@ question is `Account.respawn_owed()`, which only reads.
 Every page is opened through the game's real URL configuration. Each
 refusal has a control beside it that shows a real respawn still works.
 """
+import re
 from unittest import mock
 
 from django.test import Client, override_settings
@@ -65,10 +66,14 @@ class _Page(EvenniaTest):
         return old
 
     def page_left_open(self, account):
-        """A browser that has loaded the page: the cards are stored."""
+        """A browser that has loaded the page: the cards are stored, and
+        the form names the load they belong to (#3965)."""
         client = Client()
         client.force_login(account)
-        self.assertEqual(client.get(self.url).status_code, 200)
+        response = client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        client.roll = re.search(r'name="roll" value="([0-9a-f]+)"',
+                                response.content.decode()).group(1)
         return client
 
     def respawn_elsewhere(self, account, first_name="Ottilie"):
@@ -85,7 +90,8 @@ class _Page(EvenniaTest):
     def submit(self, client, choice, follow=False):
         with mock.patch("commands.charcreate.get_start_location",
                         return_value=self.room2):
-            return client.post(self.url, {'sleeve_choice': choice},
+            return client.post(self.url, {'sleeve_choice': choice,
+                                          'roll': client.roll},
                                follow=follow)
 
     def said(self, response):
@@ -147,10 +153,10 @@ class TheLateSubmit(_Page):
     def test_the_cards_are_dropped(self):
         self.dead_body_for(self.account2)
         client = self.page_left_open(self.account2)
-        self.assertTrue(client.session.get('respawn_templates'))
+        self.assertTrue(client.session.get('respawn_rolls'))
         self.respawn_elsewhere(self.account2)
         self.submit(client, 'template_0')
-        self.assertIsNone(client.session.get('respawn_templates'))
+        self.assertIsNone(client.session.get('respawn_rolls'))
 
     def test_a_sleeve_made_while_the_pointer_stayed_is_answered_too(self):
         # The sleeve exists and the pointer to the dead one was never

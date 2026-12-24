@@ -4,6 +4,8 @@ Django views for Gelatinous Monster character creation.
 Extends Evennia's default CharacterCreateView to add GRIM stats and archiving.
 """
 
+import secrets
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
@@ -23,6 +25,12 @@ from evennia.web.website.views.characters import (
 
 # Import forms module (Evennia pattern)
 from web.website import forms
+
+# How many loads of the Decant Sleeve page keep their cards (#3965). Every
+# load rolls three new ones; a player with the page open in several tabs
+# can pick from any of the most recent few. An older tab's cards are gone:
+# its submit is told the session expired.
+RESPAWN_ROLLS_KEPT = 5
 
 
 class CharacterCreateView(EvenniaCharacterCreateView):
@@ -129,10 +137,21 @@ class CharacterCreateView(EvenniaCharacterCreateView):
             'flash_clone_refusal': flash_clone_refusal(old_character) if old_character else None,
         }
         
-        # Persist templates in Django session so POST receives the same ones
-        # Templates are dicts of basic types (str, int), so JSON-serializable
-        request.session['respawn_templates'] = templates
-        
+        # Keep this load's cards in the Django session under an id of
+        # their own, which the form sends back with the choice (#3965).
+        # They used to be stored under one name, so a second load of the
+        # page replaced the first load's cards while the first tab went on
+        # showing them: the card picked there made the sleeve sitting at
+        # the same position in the newer roll. Templates are dicts of
+        # basic types (str, int), so JSON-serializable.
+        roll_id = secrets.token_hex(8)
+        rolls = dict(request.session.get('respawn_rolls') or {})
+        rolls[roll_id] = templates
+        while len(rolls) > RESPAWN_ROLLS_KEPT:
+            del rolls[next(iter(rolls))]          # the oldest load goes
+        request.session['respawn_rolls'] = rolls
+        context['roll_id'] = roll_id
+
         return render(request, 'website/character_respawn_create.html', context)
     
     def post(self, request, *args, **kwargs):
@@ -190,9 +209,10 @@ class CharacterCreateView(EvenniaCharacterCreateView):
                 )
                 
             else:
-                # Create from template
-                # Retrieve templates from session (persisted during GET)
-                templates = request.session.get('respawn_templates')
+                # Create from template: the cards of the page load this
+                # form came from (#3965), not of the newest load.
+                rolls = request.session.get('respawn_rolls') or {}
+                templates = rolls.get(request.POST.get('roll'))
                 if not templates:
                     messages.error(request, "Session expired. Please try again.")
                     return HttpResponseRedirect(reverse_lazy('character-create'))
@@ -248,7 +268,7 @@ class CharacterCreateView(EvenniaCharacterCreateView):
             account.db.last_character = None
             
             # Clean up session data
-            request.session.pop('respawn_templates', None)
+            request.session.pop('respawn_rolls', None)
             
             return HttpResponseRedirect(self.success_url)
 
@@ -295,7 +315,7 @@ class CharacterCreateView(EvenniaCharacterCreateView):
         Args:
             sleeves (list): The account's living sleeves, at least one.
         """
-        request.session.pop('respawn_templates', None)
+        request.session.pop('respawn_rolls', None)
         if len(sleeves) == 1:
             messages.warning(
                 request,

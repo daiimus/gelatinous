@@ -16,6 +16,7 @@ Respawn Sleeve
         
         <form method="post" action="?">
           {% csrf_token %}
+          <input type="hidden" name="roll" value="{{ roll_id }}">
           
           <div class="form-section mb-4">
             {% for template in templates %}

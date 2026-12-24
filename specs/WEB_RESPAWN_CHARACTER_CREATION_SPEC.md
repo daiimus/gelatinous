@@ -21,12 +21,15 @@ The website's "Decant Sleeve" page gives a player the same respawn choice the te
 
 - `Account.respawn_candidate` (typeclasses/accounts.py) returns `last_character` only when that sleeve is ARCHIVED. When the attribute points at a living or a deleted sleeve it clears the attribute and returns None (#2615). Both doors use it, so they agree about what is respawnable.
 - **Respawn branch** (`show_respawn_interface`):
-  - rolls 3 templates with `generate_random_template()` and stores them in the Django session for the POST;
+  - rolls 3 templates with `generate_random_template()` on every load of the page, and keeps them in the Django session under an id of their own (`respawn_rolls`), which the form sends back in a hidden `roll` field. The cards of the most recent `RESPAWN_ROLLS_KEPT` loads are kept; an older load's are dropped;
   - passes the templates, the old character, `flash_clone_name` and `flash_clone_refusal` to `web/templates/website/character_respawn_create.html`;
   - heads the page "Your previous sleeve has been archived. Select a new sleeve to decant into.";
   - shows one card per template: name, its rolled sex, and numeric GRIM;
   - shows the flash clone card: the name the clone wakes as (with its generation numeral), the old body's sex and GRIM. When the clone is refused, the refusal text replaces the card (see Flash clone);
   - has no sex selection (#3358, ruling A). The only controls are the `sleeve_choice` radios and the Decant Sleeve button.
+
+**The card picked is the sleeve made (#3965).** With the page open twice in one browser, each tab's cards stay its own: picking a card in the first tab makes the sleeve on that card, not the one at the same position in the newer roll. Owner, 2026-12-23, shown that case with the recommendation "the body made is the one on the card you picked, in whichever tab. Nothing else changes; reloading still rolls new cards as it does now": "Reasonable but this is a bit of an exploit. I can keep spawning cards until I find one I like, but currently, this is meaningless." Read as a yes to the fix; what he says about re-rolling is a remark, and is listed under Not decided.
+
 - **First-character branch**: after the max-character check, the view falls through to the standard form (`super().get(...)`): manual stat allocation, unchanged.
 
 The respawn page is styled to the game's dark dissolution/body-horror aesthetic and works at phone width.
@@ -75,10 +78,11 @@ Both doors offer the flash clone only when `world.insurance.flash_clone_refusal(
 
 ## Submitting (POST)
 
-The POST carries one field:
+The POST carries two fields:
 
 ```python
-{'sleeve_choice': 'template_0' | 'template_1' | 'template_2' | 'flash_clone'}
+{'sleeve_choice': 'template_0' | 'template_1' | 'template_2' | 'flash_clone',
+ 'roll': '<the id of the page load the form came from>'}
 ```
 
 No sex is posted. `CharacterCreateView.post` sends any POST carrying `sleeve_choice` to `handle_respawn_submission`.
@@ -94,9 +98,9 @@ An account with no living sleeve is not asked: it has no body, and its card is a
 
 Otherwise:
 
-- **Template** (`template_0` to `template_2`): the three templates `show_respawn_interface` stored in the session at GET are read back. If they are gone, the player is told the session expired and sent back to the create page. Otherwise `create_character_from_template` makes the sleeve with the sex the template was rolled with (`template.get('sex', 'ambiguous')`; the default only covers a template dict missing the key). Then `world.insurance.forfeit_policy` deletes the dead body's own sleeve policy, a perpetual one included (#3667).
+- **Template** (`template_0` to `template_2`): the three templates of the page load named by `roll` are read back. If they are gone (the form names no load, as a page from before #3965 does; or the load is older than the ones kept; or a sleeve has been made since), the player is told the session expired and sent back to the create page. Otherwise `create_character_from_template` makes the sleeve with the sex the template was rolled with (`template.get('sex', 'ambiguous')`; the default only covers a template dict missing the key). Then `world.insurance.forfeit_policy` deletes the dead body's own sleeve policy, a perpetual one included (#3667).
 - **Flash clone**: `account.respawn_candidate()` is asked; with no sleeve from it the player reads "Flash clone source not found." Otherwise `create_flash_clone` is called with that sleeve. It spends an ordinary policy and re-issues a perpetual one in the new body's name (`renew_perpetual`). A `PolicyRefused` shows its text and sends the player back to the choice. The view never sets the clone's sex; `create_flash_clone` inherits it.
-- **Both**: the new sleeve is taken off the grid (see "Web-created sleeves stay off the grid"), `last_character` is cleared, the stored templates are dropped from the session, and the player is redirected to Character Management with a success message.
+- **Both**: the new sleeve is taken off the grid (see "Web-created sleeves stay off the grid"), `last_character` is cleared, the stored cards of every load are dropped from the session, and the player is redirected to Character Management with a success message.
 
 ## How a sleeve becomes respawnable
 
@@ -185,6 +189,7 @@ A character made on the web (first-time or respawn) must not stand in the world 
 ## Not decided
 
 - **No `last_character`, but every character on the account is archived.** The web view treats this as a first character. Telnet login instead points `last_character` at the most recently archived sleeve and offers the respawn menu (`Account.at_post_login`). The two doors differ here; which is wanted is not decided.
+- **Re-rolling.** Every load of the Decant Sleeve page rolls three new cards, as often as the player reloads; the telnet menu rolls once per menu, and a new login starts a new menu. Owner, 2026-12-23, in passing while ruling on #3965: "this is a bit of an exploit. I can keep spawning cards until I find one I like, but currently, this is meaningless." Left as it is. Whether it should be limited is not decided.
 - **Superusers and the sleeve limit.** Should `Account.check_available_slots` keep letting superusers and Developers past the active-sleeve limit, now that the menu and the web view hold everyone to it?
 
 ## Related documents

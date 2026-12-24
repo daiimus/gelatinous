@@ -326,10 +326,12 @@ class TheWebDoor(_Gate):
     def test_a_template_pick_forfeits_the_record(self):
         self.insure(); self.die()
         self.client.get(reverse('character-create'))       # seeds the templates
+        roll = list(self.client.session['respawn_rolls'])[-1]
         with mock.patch("commands.charcreate.get_start_location",
                         return_value=self.room2):
             response = self.client.post(reverse('character-create'),
-                                        {'sleeve_choice': 'template_0'})
+                                        {'sleeve_choice': 'template_0',
+                                         'roll': roll})
         self.assertEqual(response.status_code, 302)
         self.assertIsNone(policy_for(self.old.sleeve_uid))
 
