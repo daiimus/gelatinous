@@ -282,7 +282,7 @@ class Account(DefaultAccount):
         if not old:
             return False
         try:
-            _ = old.key                  # a deleted sleeve raises here
+            _ = old.key      # the probe `respawn_candidate()` makes
             return bool(old.is_archived)
         except (AttributeError, TypeError):
             return False
