@@ -780,6 +780,9 @@ def _has_its_sleeve_already(caller):
     until then this was never true for them and the menu made a second
     sleeve. One staff case still decants, here as on the website: a
     respawn that is owed while the account holds another living sleeve.
+    (A death is owed to the account that OWNS the body, so staff who had
+    a body of another account's die under them are owed nothing and, with
+    a sleeve of their own, are woken in it.)
     """
     if not caller.active_sleeves:
         return False

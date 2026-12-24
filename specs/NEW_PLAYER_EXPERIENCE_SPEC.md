@@ -123,8 +123,10 @@ when it does not simply succeed:
   the puppet). The error is shown and the menu ends the same way, in the
   sleeve; the choice is not offered again. Not put to the owner.
 
-Staff are not held to the slot limit, so the second case never applies to
-them.
+A staff account that is in the menu because a body it was puppeting died,
+when that body belongs to another account, is owed nothing itself (the
+respawn is recorded on the owning account). If it has a living sleeve of its
+own it is answered by the second case and woken in that sleeve.
 
 ## 2 · Finalize ordering — move BEFORE puppet
 
