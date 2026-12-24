@@ -156,6 +156,11 @@ class TestReconnectingAloneShowsTheMenuAgain(EvenniaTest):
         self.player.at_post_login(session=session)
         return session
 
+    def has_typed(self, session):
+        """The menu notes the session behind each line of input
+        (`CmdEvMenuNode`); from then on its text goes to that one alone."""
+        self.player.ndb._evmenu._session = session
+
     def drop(self, session):
         self.connected.remove(session)
 
@@ -173,6 +178,7 @@ class TestReconnectingAloneShowsTheMenuAgain(EvenniaTest):
 
     def test_the_returning_player_is_shown_the_menu_and_no_notice(self):
         first = self.log_in()
+        self.has_typed(first)
         self.drop(first)
         back = self.log_in()
         self.assertTrue(self.shown(back, self.WELCOME), self.texts_sent_to(back))
@@ -181,6 +187,7 @@ class TestReconnectingAloneShowsTheMenuAgain(EvenniaTest):
     def test_it_is_the_same_menu_at_the_step_where_they_left_off(self):
         first = self.log_in()
         menu = self.player.ndb._evmenu
+        self.has_typed(first)
         menu.parse_input("")                     # Enter: on to the name prompt
         self.assertTrue(self.shown(first, self.NAME_PROMPT))
         self.drop(first)
@@ -190,13 +197,23 @@ class TestReconnectingAloneShowsTheMenuAgain(EvenniaTest):
         self.assertFalse(self.shown(back, self.WELCOME))
 
     def test_the_menu_then_answers_the_returning_connection(self):
+        # The menu was talking to the connection that dropped. Left
+        # pointed there, its next step would be sent to nobody.
         first = self.log_in()
+        self.has_typed(first)
         self.drop(first)
         back = self.log_in()
         self.assertIs(self.player.ndb._evmenu._session, back)
         self.player.ndb._evmenu.parse_input("")
         self.assertTrue(self.shown(back, self.NAME_PROMPT), self.texts_sent_to(back))
         self.assertFalse(self.shown(first, self.NAME_PROMPT))
+
+    def test_a_menu_with_nothing_to_show_falls_back_to_the_notice(self):
+        first = self.log_in()
+        self.player.ndb._evmenu.nodetext = None      # its first step failed
+        self.drop(first)
+        back = self.log_in()
+        self.assertTrue(self.shown(back, NOTICE), self.texts_sent_to(back))
 
     def test_control_beside_a_live_connection_the_notice_is_given(self):
         first = self.log_in()

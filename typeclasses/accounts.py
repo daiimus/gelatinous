@@ -351,9 +351,11 @@ class Account(DefaultAccount):
             # about "another session" that did not exist, and the menu
             # stayed silent until they typed. With nobody else connected
             # on the account the menu is theirs: it is pointed at this
-            # session and shown again, at the step they left off.
+            # session and shown again, at the step they left off. (A menu
+            # with nothing to show, one whose first step failed, is left
+            # to the notice below: something is better than silence.)
             others = [s for s in self.sessions.all() if s is not session]
-            if session is not None and not others:
+            if session is not None and not others and menu.nodetext:
                 menu._session = session
                 menu.display_nodetext()
                 return
