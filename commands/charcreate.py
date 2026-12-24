@@ -761,15 +761,29 @@ def _charcreate_exit_callback(caller, menu):
 
 def _has_its_sleeve_already(caller):
     """
-    True when the account already has every living sleeve it may have.
+    True when the account has a living sleeve and no decant left to make.
 
     The menus start only for an account with no living sleeve, but they
     are not the only door: the website can finish a first character or a
-    respawn while a telnet menu is still open. From then on the slot
-    check refuses a decant from the menu. Staff are not held to the slot
-    limit, so this is never true for them.
+    respawn while a telnet menu is still open. From then on the account
+    has its living sleeve, and either is owed no respawn (the website
+    closed it out) or has no free slot.
+
+    The website asks the same thing in the same terms before it acts on
+    a card (`CharacterCreateView.handle_respawn_submission`), so the two
+    doors give one answer to one state.
+
+    Staff are answered like anybody else. Owner, 2026-12-23 (#3971),
+    shown a staff account that finishes its respawn on the website and
+    then picks a sleeve in the menu still open: the menu treats staff
+    the same as everyone. The slot limit does not apply to staff, so
+    until then this was never true for them and the menu made a second
+    sleeve. One staff case still decants, here as on the website: a
+    respawn that is owed while the account holds another living sleeve.
     """
-    return bool(caller.check_available_slots()) and bool(caller.active_sleeves)
+    if not caller.active_sleeves:
+        return False
+    return not caller.respawn_owed() or bool(caller.check_available_slots())
 
 
 def _menu_session(caller):

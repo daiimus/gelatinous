@@ -265,6 +265,56 @@ class ARespawnStillOwedIsStillMade(_Page):
         self.assertIn("decanted successfully", self.said(response)[0])
 
 
+class TheTwoDoorsAgree(_Page):
+    """The telnet menus ask `charcreate._has_its_sleeve_already`; the page
+    asks its own lines in `handle_respawn_submission`. One state of an
+    account must get one answer at both (#3971). Each test stages a state,
+    asks the menu's question, then submits a card on the page left open."""
+
+    def both_say(self, account, client):
+        menu = charcreate._has_its_sleeve_already(account)
+        page = self.said(self.submit(client, 'template_0')) in ([ALREADY],
+                                                                 [SEVERAL])
+        return menu, page
+
+    def test_a_player_still_owed_a_respawn(self):
+        self.dead_body_for(self.account2)
+        client = self.page_left_open(self.account2)
+        self.assertEqual(self.both_say(self.account2, client), (False, False))
+
+    def test_a_player_who_respawned_elsewhere(self):
+        self.dead_body_for(self.account2)
+        client = self.page_left_open(self.account2)
+        self.respawn_elsewhere(self.account2)
+        self.assertEqual(self.both_say(self.account2, client), (True, True))
+
+    def test_a_player_whose_sleeve_was_made_while_the_pointer_stayed(self):
+        old = self.dead_body_for(self.account2)
+        client = self.page_left_open(self.account2)
+        self.respawn_elsewhere(self.account2)
+        self.account2.db.last_character = old
+        self.assertEqual(self.both_say(self.account2, client), (True, True))
+
+    def test_staff_who_respawned_elsewhere(self):
+        self.dead_body_for(self.account)
+        client = self.page_left_open(self.account)
+        self.respawn_elsewhere(self.account)
+        self.assertEqual(self.both_say(self.account, client), (True, True))
+
+    def test_staff_with_several_living_sleeves_and_nothing_owed(self):
+        self.dead_body_for(self.account)
+        client = self.page_left_open(self.account)
+        self.respawn_elsewhere(self.account)
+        self.respawn_elsewhere(self.account, first_name="Wilhelmina")
+        self.assertEqual(self.both_say(self.account, client), (True, True))
+
+    def test_staff_owed_a_respawn_while_holding_another_sleeve(self):
+        self.respawn_elsewhere(self.account)
+        self.dead_body_for(self.account)
+        client = self.page_left_open(self.account)
+        self.assertEqual(self.both_say(self.account, client), (False, False))
+
+
 class TheQuestionThatOnlyReads(_Page):
     """`respawn_owed()` answers what `respawn_candidate()` answers and
     repairs nothing."""
