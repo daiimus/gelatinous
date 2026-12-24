@@ -20,8 +20,10 @@ longer says who the player would wake as.
 
 The pages are opened through the game's real URL configuration, and a
 card is picked by submitting the form to the address that page gave it.
-So on the old page, whose form named no load, the two-tab tests fail for
-the reason a player met: the wrong sleeve.
+So the two-tab tests can fail for the reason a player met, the wrong
+sleeve, and did when they were run against the old view and page. (That
+run needs the two names this module imports from the view added to the
+old one; without them the module does not import there at all.)
 
 The cards are not rolled here: each load is dealt the next three of a
 fixed list, so no test turns on a draw, and no name carries a character a
