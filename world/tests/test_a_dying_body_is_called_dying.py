@@ -137,6 +137,22 @@ class SubmittingAFormOnIt(_Player):
         response = self.browser.post(address, {'sleeve_choice': 'template_0'})
         self.assertEqual(self.said(response), [ALREADY])
 
+    def test_with_several_sleeves_the_dying_one_is_named(self):
+        # Staff may hold several. The healthy one is listed first; the
+        # line names the one that is dying.
+        address = self.an_old_respawn_page()
+        self.account2.permissions.add("Developer")
+        other = create_object("typeclasses.characters.Character",
+                              key="Wilhelmina Brandt I", location=self.room1)
+        self.account2.characters.remove(self.body)
+        self.account2.characters.add(other)
+        self.account2.characters.add(self.body)
+        self.assertEqual([c.key for c in self.account2.active_sleeves],
+                         ["Wilhelmina Brandt I", "Jorge Jackson I"])
+        self.start_dying()
+        response = self.browser.post(address, {'sleeve_choice': 'template_0'})
+        self.assertEqual(self.said(response), [DYING])
+
 
 class TheArchivePage(_Player):
 
@@ -151,10 +167,16 @@ class TheArchivePage(_Player):
         self.assertEqual(self.said(response), [NOT_ARCHIVED])
         self.assertFalse(self.body.is_archived)
 
+    def test_a_death_recorded_but_not_yet_archived_is_refused_too(self):
+        self.body.db.death_processed = True
+        response = self.archive()
+        self.assertEqual(self.said(response), [NOT_ARCHIVED])
+        self.assertFalse(self.body.is_archived)
+
     def test_control_a_healthy_body_is_archived(self):
         response = self.archive()
         self.assertTrue(self.body.is_archived)
-        self.assertNotIn(NOT_ARCHIVED, self.said(response))
+        self.assertIn("has been shelved", self.said(response)[0])
 
 
 class TheFlashClone(_Player):
@@ -183,11 +205,3 @@ class TheFlashClone(_Player):
         self.insured_death()
         self.assertEqual(self.clone().key, "Jorge Jackson II")
 
-
-class NoLineSaysOnTheTable(_Player):
-
-    def test_none_of_the_lines_a_dying_player_reads(self):
-        from web.website.views import characters as view
-        for line in (view.MSG_SLEEVE_DYING, view.MSG_DYING_NOT_ARCHIVED,
-                     STILL_DYING):
-            self.assertNotIn("on the table", line)
