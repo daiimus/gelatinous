@@ -77,7 +77,22 @@ class TestTheSaveTimeRefusalNamesTheSetting(_BugCase):
         self.seen.clear()
         save(self.char1, "a description long enough to pass the floor")
         self.assertIn(f"daily limit of {self.LIMIT} bug reports", self.said())
-        self.assertNotIn("30", self.said())
+        # The limit's own sentence, not the whole message: the next line
+        # is a countdown, and "30" anywhere failed this test whenever the
+        # countdown read "... 30 minutes" (#3953).
+        self.assertNotIn("limit of 30", self.said())
+
+    def test_the_countdown_may_say_thirty_minutes(self):
+        # The minute that used to fail, held still.
+        self.account.db.bug_report_count = self.LIMIT
+        save = self._save_callback()
+        self.seen.clear()
+        with mock.patch.object(CmdBug, "get_time_until_reset",
+                               return_value="18 hours, 30 minutes"):
+            save(self.char1, "a description long enough to pass the floor")
+        self.assertIn("The limit resets in 18 hours, 30 minutes.", self.said())
+        self.assertIn(f"daily limit of {self.LIMIT} bug reports", self.said())
+        self.assertNotIn("limit of 30", self.said())
 
     def test_the_up_front_refusal_agrees(self):
         self.account.db.bug_report_count = self.LIMIT
