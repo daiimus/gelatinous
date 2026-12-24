@@ -83,16 +83,19 @@ The POST carries one field:
 
 No sex is posted. `CharacterCreateView.post` sends any POST carrying `sleeve_choice` to `handle_respawn_submission`.
 
-**Is a respawn still owed?** The page may be old: it was shown while the account was waiting to respawn, and the respawn may have been finished at the other door since. So before either card is acted on, `account.respawn_candidate()` is asked again, and `check_available_slots()` with it. When no respawn is owed, or there is no free slot, `nothing_to_respawn` answers and no body is made:
+**Is a respawn still owed?** The page may be old: it was shown while the account was waiting to respawn, and the respawn may have been finished at the other door since. So before either card is acted on, `account.respawn_candidate()` is asked again. An account that has a living sleeve, and either is owed no respawn or has no free slot (`check_available_slots()`), is answered by the view's `already_decanted` and no body is made:
 
-- With a living sleeve: the player is sent to Manage Sleeves and reads "A sleeve has already been decanted for you: NAME.", the line the telnet menu uses for the same thing (`already_decanted`). `last_character` is cleared, as the telnet menu clears it. A staff account gets the same answer, although the slot check would let it build a second sleeve. Owner, 2026-12-23 (#3931), shown this case with that recommendation: "Fix is agreeable."
+- With one living sleeve: the player is sent to Manage Sleeves and reads "A sleeve has already been decanted for you: NAME.", the line the telnet menu uses for the same thing (`already_decanted` in commands/charcreate.py). A staff account gets the same answer, although the slot check would let it build a second sleeve. Owner, 2026-12-23 (#3931), shown this case with that recommendation: "Fix is agreeable."
 - With several living sleeves (staff): "You already have living sleeves."
-- With no living sleeve (the dead sleeve went away while the page sat open): "Session expired. Please try again.", and back to the create page.
 
-When a respawn is owed:
+Nothing is written to the account on this path. The telnet menu clears `last_character` at the same point; it runs on the game's own thread, and a page does not (see Edge cases, 4).
+
+An account with no living sleeve is not answered this way, whatever `respawn_candidate()` says: it has no body, so a template card is still taken. A staff account that is owed a respawn while it holds another living sleeve still gets it.
+
+Otherwise:
 
 - **Template** (`template_0` to `template_2`): the three templates `show_respawn_interface` stored in the session at GET are read back. If they are gone, the player is told the session expired and sent back to the create page. Otherwise `create_character_from_template` makes the sleeve with the sex the template was rolled with (`template.get('sex', 'ambiguous')`; the default only covers a template dict missing the key). Then `world.insurance.forfeit_policy` deletes the dead body's own sleeve policy, a perpetual one included (#3667).
-- **Flash clone**: `create_flash_clone` is called with the sleeve `respawn_candidate()` returned. It spends an ordinary policy and re-issues a perpetual one in the new body's name (`renew_perpetual`). A `PolicyRefused` shows its text and sends the player back to the choice. The view never sets the clone's sex; `create_flash_clone` inherits it.
+- **Flash clone**: with no sleeve from `respawn_candidate()` the player reads "Flash clone source not found." Otherwise `create_flash_clone` is called with that sleeve. It spends an ordinary policy and re-issues a perpetual one in the new body's name (`renew_perpetual`). A `PolicyRefused` shows its text and sends the player back to the choice. The view never sets the clone's sex; `create_flash_clone` inherits it.
 - **Both**: the new sleeve is taken off the grid (see "Web-created sleeves stay off the grid"), `last_character` is cleared, the stored templates are dropped from the session, and the player is redirected to Character Management with a success message.
 
 ## How a sleeve becomes respawnable
@@ -164,7 +167,7 @@ A character made on the web (first-time or respawn) must not stand in the world 
 1. **Template generation fails**: see Unbuilt.
 2. **No `last_character` but all characters archived**: see Not decided.
 3. **`last_character` deleted from the database**: `respawn_candidate()` clears the pointer and the page shows the manual form.
-4. **Concurrent creation attempts**: Flash clone: two doors racing for one policy get one body and one refusal (the atomic `take_policy` in `create_flash_clone`). Template: a submission made after the respawn is finished is answered by `nothing_to_respawn` (see Submitting). Two template submissions at the same instant are not excluded: both can ask before the first body exists. 📋 UNBUILT (no issue; recorded in the analysis on #3931).
+4. **Concurrent creation attempts**: Flash clone: two doors racing for one policy get one body and one refusal (the atomic `take_policy` in `create_flash_clone`). Template: a submission made after the respawn is finished is answered by the view's `already_decanted` (see Submitting). A website page runs on a web thread beside the game's own thread, so two template submissions at the same instant are not excluded: both can ask before the first body exists. 📋 UNBUILT (no issue; recorded in the analysis on #3931).
 5. **Invalid sex**: nothing to validate; no sex is submitted on the web respawn path. The `.get('sex', 'ambiguous')` default in `handle_respawn_submission` is the fallback for a template dict missing the key.
 
 ## Unbuilt

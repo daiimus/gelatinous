@@ -10,6 +10,11 @@ Before, an ordinary player was stopped only by the slot limit under
 `create_character` and read "internal error", with a traceback in the
 log; a staff account got a second living sleeve.
 
+Only an account that has its living sleeve is answered this way, and
+nothing is written to the account when it is: a page runs on a web thread
+beside the game, and a second submit can arrive while the first is still
+building its sleeve.
+
 Every page is opened through the game's real URL configuration. Each
 refusal has a control beside it that shows a real respawn still works.
 """
@@ -31,7 +36,8 @@ ELSEWHERE = {'first_name': "Ottilie", 'last_name': "Brandt",
              'height': 'average', 'build': 'average',
              'hair_color': None, 'hair_style': None}
 ALREADY = "A sleeve has already been decanted for you: Ottilie Brandt I."
-EXPIRED = "Session expired. Please try again."
+SEVERAL = "You already have living sleeves."
+NO_SOURCE = "Flash clone source not found."
 
 
 @override_settings(MAX_NR_CHARACTERS=1)
@@ -63,13 +69,14 @@ class _Page(EvenniaTest):
         self.assertEqual(client.get(self.url).status_code, 200)
         return client
 
-    def respawn_elsewhere(self, account):
+    def respawn_elsewhere(self, account, first_name="Ottilie"):
         """What a decant at the other door leaves: the sleeve, and the
         pointer to the dead one cleared."""
         with mock.patch("commands.charcreate.get_start_location",
                         return_value=self.room2):
             char = charcreate.create_character_from_template(
-                account, dict(ELSEWHERE), ELSEWHERE['sex'])
+                account, dict(ELSEWHERE, first_name=first_name),
+                ELSEWHERE['sex'])
         account.db.last_character = None
         return char
 
@@ -146,8 +153,7 @@ class TheLateSubmit(_Page):
     def test_a_sleeve_made_while_the_pointer_stayed_is_answered_too(self):
         # The sleeve exists and the pointer to the dead one was never
         # cleared (a decant whose last step failed). The slot check is
-        # what notices; the pointer is cleared so the page stops offering
-        # cards that can only be refused.
+        # what notices. The account is not written to.
         old = self.dead_body_for(self.account2)
         client = self.page_left_open(self.account2)
         self.respawn_elsewhere(self.account2)
@@ -155,17 +161,18 @@ class TheLateSubmit(_Page):
         response = self.submit(client, 'template_0')
         self.assertEqual(self.said(response), [ALREADY])
         self.assertEqual(self.living(self.account2), ["Ottilie Brandt I"])
-        self.assertIsNone(self.account2.db.last_character)
+        self.assertEqual(self.account2.db.last_character, old)
 
-    def test_with_no_dead_sleeve_and_no_body_they_start_again(self):
-        old = self.dead_body_for(self.account2)
-        client = self.page_left_open(self.account2)
-        self.account2.characters.remove(old)
-        old.delete()
+    def test_staff_with_several_living_sleeves_are_told_so(self):
+        self.dead_body_for(self.account)
+        client = self.page_left_open(self.account)
+        self.respawn_elsewhere(self.account)
+        self.respawn_elsewhere(self.account, first_name="Wilhelmina")
+        before = self.bodies(self.account)
         response = self.submit(client, 'template_0')
-        self.assertEqual(response["Location"], self.url)
-        self.assertEqual(self.said(response), [EXPIRED])
-        self.assertEqual(self.living(self.account2), [])
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(self.said(response), [SEVERAL])
+        self.assertEqual(self.bodies(self.account), before)
 
 
 class ARespawnStillOwedIsStillMade(_Page):
@@ -193,6 +200,39 @@ class ARespawnStillOwedIsStillMade(_Page):
         client = self.page_left_open(self.account2)
         self.submit(client, 'template_0')
         self.assertIsNone(policy_for(old.sleeve_uid))
+
+    def test_control_with_no_dead_sleeve_and_no_body_a_card_is_still_made(self):
+        # The dead sleeve went away while the page sat open (staff deleted
+        # it). The player has no body, so the card is taken, as before and
+        # as the telnet menu takes it.
+        old = self.dead_body_for(self.account2)
+        client = self.page_left_open(self.account2)
+        self.account2.characters.remove(old)
+        old.delete()
+        response = self.submit(client, 'template_0')
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(len(self.living(self.account2)), 1)
+        self.assertIn("decanted successfully", self.said(response)[0])
+
+    def test_control_the_flash_clone_card_with_no_dead_sleeve_says_so(self):
+        old = self.dead_body_for(self.account2, insured=True)
+        client = self.page_left_open(self.account2)
+        self.account2.characters.remove(old)
+        old.delete()
+        response = self.submit(client, 'flash_clone')
+        self.assertEqual(self.said(response), [NO_SOURCE])
+        self.assertEqual(self.living(self.account2), [])
+
+    def test_control_staff_owed_a_respawn_with_another_living_sleeve(self):
+        # Staff may hold several sleeves. One of them dying still earns
+        # its respawn: the slot check lets staff past, as before.
+        self.respawn_elsewhere(self.account)
+        self.dead_body_for(self.account)
+        client = self.page_left_open(self.account)
+        response = self.submit(client, 'template_0')
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(len(self.living(self.account)), 2)
+        self.assertIn("decanted successfully", self.said(response)[0])
 
     def test_control_the_new_sleeve_died_too_and_the_old_cards_are_taken(self):
         self.dead_body_for(self.account2)
