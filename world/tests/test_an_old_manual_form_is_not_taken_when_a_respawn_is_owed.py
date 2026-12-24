@@ -30,10 +30,11 @@ from web.website.views.characters import MSG_PAGE_STALE
 from world.insurance import policy_for, restore_policy, void_policy
 
 # What a browser sends from the manual form. The points add up to 300.
-FORM = {'first_name': "Vera", 'last_name': "Halloway", 'sex': "female",
+FORM = {'first_name': "Petra", 'last_name': "Lindqvist", 'sex': "female",
         'height': "average", 'build': "average", 'desc': "",
         'grit': 100, 'resonance': 50, 'intellect': 90, 'motorics': 60}
-MADE = "Vera Halloway I"
+MADE = "Petra Lindqvist I"
+LIMIT = "You may only have a maximum of 1 active character(s)."
 
 
 @override_settings(MAX_NR_CHARACTERS=1)
@@ -116,17 +117,35 @@ class WithARespawnOwed(_Form):
         self.assertIsNotNone(policy_for(dead.sleeve_uid))
 
     def test_staff_get_none_either_and_the_menu_then_makes_only_one(self):
-        # The case put to the owner. With no sleeve from the old form,
-        # the telnet menu's question reads as it should for an account
-        # that is simply owed a respawn.
-        self.assertIsNone(self.account.check_available_slots())
+        # The case put to the owner: the old form, then the telnet
+        # respawn menu that is open as well.
         client = self.browser_with_the_form_open(self.account)
-        self.a_sleeve_that_then_dies(self.account)
+        dead = self.a_sleeve_that_then_dies(self.account)
         response = self.submit(client)
         self.assertEqual(self.said(response), [MSG_PAGE_STALE])
         self.assertEqual(self.made(), 0)
         self.assertEqual(self.living(self.account), [])
-        self.assertFalse(charcreate._has_its_sleeve_already(self.account))
+
+        # Now the menu's decant, as the telnet door runs it.
+        self.account.ndb.charcreate_old_character = dead
+        self.account.ndb.charcreate_data = {'selected_template': {
+            'first_name': "Ottilie", 'last_name': "Brandt",
+            'name': "Ottilie Brandt", 'sex': 'female', 'grit': 75,
+            'resonance': 75, 'intellect': 75, 'motorics': 75,
+            'height': 'average', 'build': 'average',
+            'hair_color': None, 'hair_style': None}}
+        self.addCleanup(charcreate._cleanup_charcreate_ndb, self.account)
+        with mock.patch.object(self.account, "puppet_object"), \
+                mock.patch("commands.charcreate.get_start_location",
+                           return_value=self.room2), \
+                mock.patch("commands.charcreate.get_spawn_location",
+                           return_value=self.room2):
+            self.assertIsNone(
+                charcreate.respawn_finalize_template(self.account, ""))
+        self.assertEqual(self.living(self.account), ["Ottilie Brandt I"])
+        # Nothing but the form's new question stood between this account
+        # and a second sleeve: the slot check lets it past even now.
+        self.assertIsNone(self.account.check_available_slots())
 
     def test_a_form_with_a_mistake_in_it_is_answered_the_same_way(self):
         # Asked before the form is checked: nobody is walked through
@@ -171,6 +190,8 @@ class WithNothingOwed(_Form):
         self.account2.db.last_character = living
         self.assertFalse(self.account2.respawn_owed())
         response = self.submit(client)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.said(response), [LIMIT + " Archive an existing "
+                                               "sleeve to create a new one."])
         self.assertEqual(self.made(), 0)
-        self.assertNotIn(MSG_PAGE_STALE, self.said(response))
         self.assertEqual(self.account2.db.last_character, living)
