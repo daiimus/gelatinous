@@ -22,7 +22,8 @@ system-to-player messaging should follow these rules.
      `respawn_candidate()` returns one (#2615).
    - Zero sleeves with a menu already running in another session → a
      message instead of a restart, so a second tab cannot tear down a
-     decant in progress (#2625).
+     decant in progress (#2625). The message goes to the session that
+     just connected and not to the one running the decant (#3977).
    - Exactly one live sleeve → auto-puppet.
    - Two or more → the sleeve picker, scoped to the live ones (#2614).
 

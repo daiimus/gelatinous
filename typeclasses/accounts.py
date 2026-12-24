@@ -339,11 +339,16 @@ class Account(DefaultAccount):
         #
         # Ten fields in on the web client, open a second tab, lose the
         # lot. The second session is told where the decant is instead.
+        # Told to the session that just arrived, not to the account: a
+        # message to the account goes to every connection, and the one
+        # running the decant read that it was decanting "in another
+        # session" (#3977).
         if not active_chars and getattr(self.ndb, "_evmenu", None):
             self.msg(
                 "|yYou're already decanting a sleeve in another "
                 "session.|n Finish there, or disconnect it and "
-                "reconnect here."
+                "reconnect here.",
+                session=session,
             )
             return
 
