@@ -10,10 +10,12 @@ Before, an ordinary player was stopped only by the slot limit under
 `create_character` and read "internal error", with a traceback in the
 log; a staff account got a second living sleeve.
 
-Only an account that has its living sleeve is answered this way, and
-nothing is written to the account when it is: a page runs on a web thread
-beside the game, and a second submit can arrive while the first is still
-building its sleeve.
+Only an account that has its living sleeve is answered this way, and the
+pointer to its dead sleeve is neither cleared nor repaired when it is: a
+page runs on a web thread beside the game. A second submit can arrive
+while the first is still building its sleeve, and a death can be half
+archived (pointer set, flag not yet) when the question is asked. So the
+question is `Account.respawn_owed()`, which only reads.
 
 Every page is opened through the game's real URL configuration. Each
 refusal has a control beside it that shows a real respawn still works.
@@ -163,6 +165,19 @@ class TheLateSubmit(_Page):
         self.assertEqual(self.living(self.account2), ["Ottilie Brandt I"])
         self.assertEqual(self.account2.db.last_character, old)
 
+    def test_a_death_being_archived_keeps_its_pointer(self):
+        # `archive_character` sets the pointer before the archived flag.
+        # A submit landing between the two finds the pointer naming a
+        # sleeve that still reads as living. It is answered, and the
+        # pointer is left for the death that is about to be owed.
+        self.dead_body_for(self.account2)
+        client = self.page_left_open(self.account2)
+        dying = self.respawn_elsewhere(self.account2)
+        self.account2.db.last_character = dying
+        response = self.submit(client, 'template_0')
+        self.assertEqual(self.said(response), [ALREADY])
+        self.assertEqual(self.account2.db.last_character, dying)
+
     def test_staff_with_several_living_sleeves_are_told_so(self):
         self.dead_body_for(self.account)
         client = self.page_left_open(self.account)
@@ -242,3 +257,36 @@ class ARespawnStillOwedIsStillMade(_Page):
         self.assertEqual(response["Location"], self.manage)
         self.assertEqual(len(self.living(self.account2)), 1)
         self.assertIn("decanted successfully", self.said(response)[0])
+
+
+class TheQuestionThatOnlyReads(_Page):
+    """`respawn_owed()` answers what `respawn_candidate()` answers and
+    repairs nothing."""
+
+    def test_nothing_recorded(self):
+        self.assertIsNone(self.account2.db.last_character)
+        self.assertFalse(self.account2.respawn_owed())
+        self.assertIsNone(self.account2.respawn_candidate())
+
+    def test_an_archived_sleeve(self):
+        old = self.dead_body_for(self.account2)
+        self.assertTrue(self.account2.respawn_owed())
+        self.assertEqual(self.account2.respawn_candidate(), old)
+
+    def test_a_living_sleeve_is_not_owed_and_the_pointer_stays(self):
+        living = self.respawn_elsewhere(self.account2)
+        self.account2.db.last_character = living
+        self.assertFalse(self.account2.respawn_owed())
+        self.assertEqual(self.account2.db.last_character, living)
+
+    def test_control_the_repairing_question_clears_that_pointer(self):
+        living = self.respawn_elsewhere(self.account2)
+        self.account2.db.last_character = living
+        self.assertIsNone(self.account2.respawn_candidate())
+        self.assertIsNone(self.account2.db.last_character)
+
+    def test_a_deleted_sleeve_is_not_owed(self):
+        old = self.dead_body_for(self.account2)
+        self.account2.characters.remove(old)
+        old.delete()
+        self.assertFalse(self.account2.respawn_owed())

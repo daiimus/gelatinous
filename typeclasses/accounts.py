@@ -262,6 +262,31 @@ class Account(DefaultAccount):
         self.db.last_character = None
         return None
 
+    def respawn_owed(self) -> bool:
+        """Whether `respawn_candidate()` would return a sleeve, asked
+        without repairing anything.
+
+        `respawn_candidate()` clears a pointer that does not qualify. That
+        is right where a flow is about to start: a login, the Decant
+        Sleeve page. It is wrong for a question asked from a website
+        request about an account that has a living sleeve.
+        `archive_character` sets `last_character` before it sets the
+        archived flag, so a request landing between the two would read the
+        dying sleeve as living and clear the pointer to a death that is
+        still owed (#3931).
+
+        Returns:
+            True when `last_character` names an archived sleeve.
+        """
+        old = self.db.last_character
+        if not old:
+            return False
+        try:
+            _ = old.key                  # a deleted sleeve raises here
+            return bool(old.is_archived)
+        except (AttributeError, TypeError):
+            return False
+
     def at_post_login(self, session=None, **kwargs):
         """
         Called after successful login, handles character detection and auto-puppeting.
