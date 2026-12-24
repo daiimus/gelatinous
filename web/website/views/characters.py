@@ -37,6 +37,33 @@ RESPAWN_ROLLS_KEPT = 5
 # is now owed a respawn.
 MSG_PAGE_STALE = "Session expired. Please try again."
 
+# What a player reads while their body is dying: killed, with the death
+# still being recorded (about a minute and a half). The body counts as a
+# living sleeve until it is archived, so every "you already have a sleeve"
+# answer on these pages would otherwise be given, and the one for the
+# sleeve limit tells them to archive a body that cannot be archived yet.
+# Owner, 2026-12-23 (#3975), on the wording these replace ("Sleeve 'NAME'
+# is on the table"): "What does that even mean?"
+MSG_SLEEVE_DYING = ("{name} is dying. Come back in a minute or two to "
+                    "choose your next sleeve.")
+MSG_DYING_NOT_ARCHIVED = ("{name} is dying and can't be archived. The death "
+                          "will be recorded on its own in a minute or two.")
+
+
+def is_dying(character):
+    """Killed, and the death is still being recorded: the death progression
+    is running, or it has finished and the body is not archived yet."""
+    return bool(character.scripts.get("death_progression")
+                or character.db.death_processed)
+
+
+def dying_among(sleeves):
+    """The first of *sleeves* that is dying, or None."""
+    for sleeve in sleeves:
+        if is_dying(sleeve):
+            return sleeve
+    return None
+
 
 class CharacterCreateView(EvenniaCharacterCreateView):
     """
@@ -73,6 +100,11 @@ class CharacterCreateView(EvenniaCharacterCreateView):
         max_chars = settings.MAX_NR_CHARACTERS
         
         if max_chars is not None and len(active_characters) >= max_chars:
+            dying = dying_among(active_characters)
+            if dying is not None:
+                messages.warning(request,
+                                 MSG_SLEEVE_DYING.format(name=dying.key))
+                return HttpResponseRedirect(reverse_lazy('character-manage'))
             from evennia.utils.ansi import strip_ansi
             error_msg = strip_ansi(
                 f"You already have the maximum of {max_chars} active character(s). "
@@ -354,6 +386,11 @@ class CharacterCreateView(EvenniaCharacterCreateView):
             sleeves (list): The account's living sleeves, at least one.
         """
         request.session.pop('respawn_rolls', None)
+        dying = dying_among(sleeves)
+        if dying is not None:
+            # Their sleeve is being killed, not waiting for them.
+            messages.warning(request, MSG_SLEEVE_DYING.format(name=dying.key))
+            return HttpResponseRedirect(self.success_url)
         if len(sleeves) == 1:
             messages.warning(
                 request,
@@ -383,6 +420,11 @@ class CharacterCreateView(EvenniaCharacterCreateView):
         max_chars = settings.MAX_NR_CHARACTERS
         
         if max_chars is not None and len(active_characters) >= max_chars:
+            dying = dying_among(active_characters)
+            if dying is not None:
+                messages.warning(self.request,
+                                 MSG_SLEEVE_DYING.format(name=dying.key))
+                return self.form_invalid(form)
             from evennia.utils.ansi import strip_ansi
             error_msg = strip_ansi(f"You may only have a maximum of {max_chars} active character(s). Archive an existing sleeve to create a new one.")
             messages.error(self.request, error_msg)
@@ -672,12 +714,9 @@ class CharacterArchiveView(LoginRequiredMixin, CharacterMixin, View):
             return HttpResponseRedirect(self.success_url)
         # A dying body is not shelved either: the death path archives it
         # as a death, and a manual archive now would race that.
-        if character.scripts.get("death_progression") or character.db.death_processed:
+        if is_dying(character):
             messages.error(
-                request,
-                f"Sleeve '{character.name}' is on the table. The record follows "
-                f"on its own once the death is processed."
-            )
+                request, MSG_DYING_NOT_ARCHIVED.format(name=character.name))
             return HttpResponseRedirect(self.success_url)
         
         # Archive the character (handles archiving + disconnecting active

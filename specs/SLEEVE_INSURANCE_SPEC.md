@@ -295,7 +295,7 @@ terminal #26167). The record logic is `world/insurance.py`. The price is
 respawn) ask ONE question, `insurance.flash_clone_refusal(old_body)`:
 archived with reason `death`, else `NOT_A_DEATH`; the record must be this
 body's own, else `NO_POLICY`. `create_flash_clone` asks it again, plus
-`STILL_ON_THE_TABLE` (a `death_progression` script still attached; checked
+`STILL_DYING` (a `death_progression` script still attached; checked
 only at build time, because at a live death the menu's first render happens
 while the script is still attached). Then, in order:
 

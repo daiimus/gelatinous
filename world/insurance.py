@@ -50,7 +50,7 @@ _KEY = "sleeve_policy:"
 #: line and the doors never drift.
 NO_POLICY = "No sleeve policy on file."
 NOT_A_DEATH = "That sleeve was shelved, not killed; a policy pays for a death."
-STILL_ON_THE_TABLE = "That sleeve is still on the table."
+STILL_DYING = "That sleeve is still dying. Try again in a minute or two."
 PERPETUAL_NOTE = "standing: a return re-issues it"
 
 

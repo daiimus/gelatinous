@@ -537,17 +537,17 @@ def create_flash_clone(account, old_character):
     # policy or it does not happen. The doors asked `flash_clone_refusal`
     # before offering the card; it is asked again here because the web
     # POST and the telnet menu can both reach this function, and only the
-    # atomic take below decides who gets the body. "Still on the table" is
+    # atomic take below decides who gets the body. "Still dying" is
     # a build-time check only: at a live death the menu's first render
     # happens while the progression script is still attached.
-    from world.insurance import (NO_POLICY, STILL_ON_THE_TABLE, PolicyRefused,
+    from world.insurance import (NO_POLICY, STILL_DYING, PolicyRefused,
                                  flash_clone_refusal, renew_perpetual,
                                  restore_policy, take_policy)
     refusal = flash_clone_refusal(old_character)
     if refusal:
         raise PolicyRefused(refusal)
     if old_character.scripts.get("death_progression"):
-        raise PolicyRefused(STILL_ON_THE_TABLE)
+        raise PolicyRefused(STILL_DYING)
     record = take_policy(old_character.sleeve_uid, old_character.id)
     if record is None:
         raise PolicyRefused(NO_POLICY)          # lost the race to another door

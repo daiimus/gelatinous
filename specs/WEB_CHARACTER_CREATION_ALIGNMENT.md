@@ -34,7 +34,7 @@ described in full in
   show the refusal instead of the card.
   - `create_flash_clone` asks the gate again when it builds the clone. It
     raises `PolicyRefused` if `flash_clone_refusal` objects, if the body still
-    has its `death_progression` script (still on the table), or if another
+    has its `death_progression` script (it is still dying), or if another
     door has just taken the policy (`take_policy`).
   - If the build then fails part-way, the new body is deleted and the policy
     is put back (`restore_policy`).
