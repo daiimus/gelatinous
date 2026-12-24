@@ -67,13 +67,14 @@ class _Page(EvenniaTest):
 
     def page_left_open(self, account):
         """A browser that has loaded the page: the cards are stored, and
-        the form names the load they belong to (#3965)."""
+        the form's address names the load they belong to (#3965)."""
         client = Client()
         client.force_login(account)
         response = client.get(self.url)
         self.assertEqual(response.status_code, 200)
-        client.roll = re.search(r'name="roll" value="([0-9a-f]+)"',
-                                response.content.decode()).group(1)
+        client.address = self.url + re.search(
+            r'<form method="post" action="(\?[^"]*)">',
+            response.content.decode()).group(1)
         return client
 
     def respawn_elsewhere(self, account, first_name="Ottilie"):
@@ -90,8 +91,7 @@ class _Page(EvenniaTest):
     def submit(self, client, choice, follow=False):
         with mock.patch("commands.charcreate.get_start_location",
                         return_value=self.room2):
-            return client.post(self.url, {'sleeve_choice': choice,
-                                          'roll': client.roll},
+            return client.post(client.address, {'sleeve_choice': choice},
                                follow=follow)
 
     def said(self, response):

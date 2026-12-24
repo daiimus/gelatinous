@@ -32,6 +32,9 @@ from web.website import forms
 # its submit is told the session expired.
 RESPAWN_ROLLS_KEPT = 5
 
+# What a form is told when the cards it was shown are no longer kept.
+MSG_CARDS_GONE = "Session expired. Please try again."
+
 
 class CharacterCreateView(EvenniaCharacterCreateView):
     """
@@ -137,16 +140,26 @@ class CharacterCreateView(EvenniaCharacterCreateView):
             'flash_clone_refusal': flash_clone_refusal(old_character) if old_character else None,
         }
         
-        # Keep this load's cards in the Django session under an id of
-        # their own, which the form sends back with the choice (#3965).
-        # They used to be stored under one name, so a second load of the
-        # page replaced the first load's cards while the first tab went on
+        # Keep what this load showed in the Django session under an id of
+        # its own (#3965): its three cards, and which dead sleeve its
+        # flash clone card names. The form's address carries the id back.
+        # The cards used to be stored under one name, so a second load of
+        # the page replaced the first load's while the first tab went on
         # showing them: the card picked there made the sleeve sitting at
-        # the same position in the newer roll. Templates are dicts of
-        # basic types (str, int), so JSON-serializable.
+        # the same position in the newer roll.
+        #
+        # The id rides in the form's address, not in a hidden field: a
+        # browser may put a field's old value back when a page is
+        # reloaded, and the new cards would then be sent with the old id.
+        #
+        # Templates are dicts of basic types (str, int), so
+        # JSON-serializable.
         roll_id = secrets.token_hex(8)
         rolls = dict(request.session.get('respawn_rolls') or {})
-        rolls[roll_id] = templates
+        rolls[roll_id] = {
+            'cards': templates,
+            'clone_of': old_character.id if old_character else None,
+        }
         while len(rolls) > RESPAWN_ROLLS_KEPT:
             del rolls[next(iter(rolls))]          # the oldest load goes
         request.session['respawn_rolls'] = rolls
@@ -190,6 +203,15 @@ class CharacterCreateView(EvenniaCharacterCreateView):
                             or account.check_available_slots()):
                 return self.already_decanted(request, sleeves)
 
+            # WHAT THIS PAGE LOAD SHOWED (#3965). The form's address names
+            # the load; a form that names none (a page from before this
+            # was built), or one no longer kept, has no cards to act on.
+            roll = (request.session.get('respawn_rolls') or {}).get(
+                request.GET.get('roll'))
+            if not roll:
+                messages.error(request, MSG_CARDS_GONE)
+                return HttpResponseRedirect(reverse_lazy('character-create'))
+
             if choice == 'flash_clone':
                 # Create flash clone. The same validated door the GET used
                 # (#2615), so a stale pointer is repaired here too.
@@ -197,6 +219,13 @@ class CharacterCreateView(EvenniaCharacterCreateView):
                 if not old_character:
                     messages.error(request, "Flash clone source not found.")
                     return HttpResponseRedirect(self.success_url)
+                # The card named a dead sleeve. After another death the
+                # sleeve to clone is a different one, and this page's card
+                # no longer says who the player would wake as.
+                if roll.get('clone_of') != old_character.id:
+                    messages.error(request, MSG_CARDS_GONE)
+                    return HttpResponseRedirect(
+                        reverse_lazy('character-create'))
                 
                 # Flash clone inherits sex from old character automatically
                 # No need to override - create_flash_clone() handles inheritance
@@ -211,12 +240,8 @@ class CharacterCreateView(EvenniaCharacterCreateView):
             else:
                 # Create from template: the cards of the page load this
                 # form came from (#3965), not of the newest load.
-                rolls = request.session.get('respawn_rolls') or {}
-                templates = rolls.get(request.POST.get('roll'))
-                if not templates:
-                    messages.error(request, "Session expired. Please try again.")
-                    return HttpResponseRedirect(reverse_lazy('character-create'))
-                
+                templates = roll['cards']
+
                 template_idx = int(choice.split('_')[1])
                 if template_idx >= len(templates):
                     messages.error(request, "Invalid template selection.")

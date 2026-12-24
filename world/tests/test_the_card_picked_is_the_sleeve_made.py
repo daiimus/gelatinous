@@ -13,11 +13,15 @@ reloading still rolls new cards as it does now": "Reasonable but this is
 a bit of an exploit. I can keep spawning cards until I find one I like,
 but currently, this is meaningless."
 
-Now each load keeps its cards under an id of its own and the form names
-it. The pages are opened through the game's real URL configuration, and a
-card is picked by sending back the form as that page gave it: its hidden
-fields and the choice. So on the old page, whose form had no such field,
-the two-tab tests fail for the reason a player met: the wrong sleeve.
+Now each load keeps what it showed under an id of its own, and the form's
+address carries the id. The flash clone card is held to the same thing:
+it names a dead sleeve, and after another death an old page's card no
+longer says who the player would wake as.
+
+The pages are opened through the game's real URL configuration, and a
+card is picked by submitting the form to the address that page gave it.
+So on the old page, whose form named no load, the two-tab tests fail for
+the reason a player met: the wrong sleeve.
 
 The cards are not rolled here: each load is dealt the next three of a
 fixed list, so no test turns on a draw, and no name carries a character a
@@ -31,15 +35,22 @@ from django.urls import reverse
 from evennia import create_object
 from evennia.utils.test_resources import EvenniaTest
 
-from web.website.views.characters import RESPAWN_ROLLS_KEPT
-
-EXPIRED = "Session expired. Please try again."
+from commands import charcreate
+from web.website.views.characters import MSG_CARDS_GONE, RESPAWN_ROLLS_KEPT
+from world.insurance import restore_policy, void_policy
 
 # Three to a load, in the order the loads are made.
 FIRST_NAMES = ("Ada", "Bryn", "Cleo",  "Dara", "Enid", "Faye",
                "Greta", "Hana", "Ines",  "Jodi", "Kira", "Lena",
                "Mina", "Nora", "Orla",  "Petra", "Runa", "Signe",
                "Tess", "Ulla", "Vera")
+
+
+def _card(first, last="Quill"):
+    return {'first_name': first, 'last_name': last, 'name': f"{first} {last}",
+            'sex': 'female', 'grit': 75, 'resonance': 75, 'intellect': 75,
+            'motorics': 75, 'height': 'average', 'build': 'average',
+            'hair_color': None, 'hair_style': None}
 
 
 @override_settings(MAX_NR_CHARACTERS=1)
@@ -51,44 +62,51 @@ class _Page(EvenniaTest):
         super().setUp()
         self.url = reverse('character-create')
         self.manage = reverse('character-manage')
-        old = create_object("typeclasses.characters.Character",
-                            key="Jorge Jackson I", location=self.room1)
-        self.account2.characters.add(old)
-        old.archive_character(reason="death")
+        self.old = self.dead_body("Jorge Jackson I")
         self.browser = Client()
         self.browser.force_login(self.account2)
 
         names = iter(FIRST_NAMES)
-
-        def deal():
-            first = next(names)
-            return {'first_name': first, 'last_name': "Quill",
-                    'name': f"{first} Quill", 'sex': 'female', 'grit': 75,
-                    'resonance': 75, 'intellect': 75, 'motorics': 75,
-                    'height': 'average', 'build': 'average',
-                    'hair_color': None, 'hair_style': None}
-
         patcher = mock.patch("commands.charcreate.generate_random_template",
-                             side_effect=deal)
+                             side_effect=lambda: _card(next(names)))
         self.rolled = patcher.start()
         self.addCleanup(patcher.stop)
 
+    def dead_body(self, key, insured=False):
+        body = create_object("typeclasses.characters.Character", key=key,
+                             location=self.room1)
+        self.account2.characters.add(body)
+        self.addCleanup(void_policy, body.sleeve_uid)
+        if insured:
+            self.insure(body)
+        body.archive_character(reason="death")
+        return body
+
+    def insure(self, body):
+        restore_policy({"uid": body.sleeve_uid, "buyer_dbref": body.id,
+                        "bought_at": 0, "buyer_key": body.key,
+                        "blueprint_key": None, "account_id": None})
+
     def open_a_tab(self):
-        """Load the page. Returns (the form's hidden fields, page html)."""
+        """Load the page. Returns (the address its form submits to, html)."""
         response = self.browser.get(self.url)
         self.assertEqual(response.status_code, 200)
         html = response.content.decode()
-        fields = dict(re.findall(
-            r'<input type="hidden" name="([^"]+)" value="([^"]*)"', html))
-        fields.pop("csrfmiddlewaretoken", None)
-        return fields, html
+        # The page's own form: its address starts at "?". (The site menu
+        # has a form too, for logging out.)
+        action = re.search(r'<form method="post" action="(\?[^"]*)">', html)
+        return self.url + action.group(1), html
 
-    def pick(self, fields, position=0):
-        """Submit a tab's form with one of its cards chosen."""
-        data = dict(fields, sleeve_choice=f'template_{position}')
+    def load_named_by(self, address):
+        return address.partition("?roll=")[2]
+
+    def submit(self, address, choice):
         with mock.patch("commands.charcreate.get_start_location",
                         return_value=self.room2):
-            return self.browser.post(self.url, data)
+            return self.browser.post(address, {'sleeve_choice': choice})
+
+    def pick(self, address, position=0):
+        return self.submit(address, f'template_{position}')
 
     def said(self, response):
         return [str(m) for m in response.wsgi_request._messages]
@@ -125,14 +143,23 @@ class TwoTabs(_Page):
         self.pick(second, 0)
         self.assertEqual(self.living(), ["Dara Quill I"])
 
+    def test_control_reloading_still_rolls_new_cards(self):
+        # Left as it is on purpose: nothing has been decided about it.
+        self.open_a_tab()
+        self.assertEqual(self.rolled.call_count, 3)
+        self.open_a_tab()
+        self.assertEqual(self.rolled.call_count, 6)
+
     def test_each_page_shows_the_cards_its_form_names(self):
         first, first_html = self.open_a_tab()
         second, second_html = self.open_a_tab()
-        self.assertNotEqual(first['roll'], second['roll'])
+        first, second = self.load_named_by(first), self.load_named_by(second)
+        self.assertTrue(first)
+        self.assertNotEqual(first, second)
         stored = self.browser.session['respawn_rolls']
-        self.assertEqual([c['name'] for c in stored[first['roll']]],
+        self.assertEqual([c['name'] for c in stored[first]['cards']],
                          ["Ada Quill", "Bryn Quill", "Cleo Quill"])
-        self.assertEqual([c['name'] for c in stored[second['roll']]],
+        self.assertEqual([c['name'] for c in stored[second]['cards']],
                          ["Dara Quill", "Enid Quill", "Faye Quill"])
         for name in ("Ada Quill", "Bryn Quill", "Cleo Quill"):
             self.assertIn(name, first_html)
@@ -141,42 +168,42 @@ class TwoTabs(_Page):
             self.assertIn(name, second_html)
             self.assertNotIn(name, first_html)
 
-    def test_reloading_still_rolls_new_cards(self):
-        # Left as it is on purpose: nothing has been decided about it.
-        self.open_a_tab()
-        self.assertEqual(self.rolled.call_count, 3)
-        self.open_a_tab()
-        self.assertEqual(self.rolled.call_count, 6)
+    def test_the_load_is_named_in_the_address_and_in_no_field(self):
+        # A browser may restore a field's old value when a page is
+        # reloaded; it does not rewrite where a form submits to.
+        address, html = self.open_a_tab()
+        load = self.load_named_by(address)
+        self.assertRegex(load, r'^[0-9a-f]{16}$')
+        self.assertEqual(html.count(load), 1)
+        self.assertNotIn('name="roll"', html)
 
 
 class CardsThatAreGone(_Page):
 
     def test_a_form_that_names_no_load_is_told_the_session_expired(self):
-        # A page loaded before this change has no such field.
-        fields, _ = self.open_a_tab()
-        self.assertIn('roll', fields)
-        del fields['roll']
-        response = self.pick(fields)
+        # A page loaded before this was built submits to the bare address.
+        self.open_a_tab()
+        response = self.pick(self.url + "?")
         self.assertEqual(response["Location"], self.url)
-        self.assertEqual(self.said(response), [EXPIRED])
+        self.assertEqual(self.said(response), [MSG_CARDS_GONE])
         self.assertEqual(self.living(), [])
 
     def test_a_form_that_names_an_unknown_load(self):
-        fields, _ = self.open_a_tab()
-        response = self.pick(dict(fields, roll="0" * 16))
-        self.assertEqual(self.said(response), [EXPIRED])
+        self.open_a_tab()
+        response = self.pick(self.url + "?roll=" + "0" * 16)
+        self.assertEqual(self.said(response), [MSG_CARDS_GONE])
         self.assertEqual(self.living(), [])
 
     def test_only_the_most_recent_loads_keep_their_cards(self):
         oldest, _ = self.open_a_tab()
         kept = [self.open_a_tab()[0] for _ in range(RESPAWN_ROLLS_KEPT)]
         self.assertEqual(list(self.browser.session['respawn_rolls']),
-                         [fields['roll'] for fields in kept])
+                         [self.load_named_by(address) for address in kept])
         response = self.pick(oldest)
-        self.assertEqual(self.said(response), [EXPIRED])
+        self.assertEqual(self.said(response), [MSG_CARDS_GONE])
         self.assertEqual(self.living(), [])
 
-    def test_control_the_oldest_load_still_kept_can_be_picked(self):
+    def test_the_oldest_load_still_kept_can_be_picked(self):
         self.open_a_tab()                                   # Ada, Bryn, Cleo
         kept = [self.open_a_tab()[0] for _ in range(RESPAWN_ROLLS_KEPT)]
         self.pick(kept[0], 0)                               # Dara's load
@@ -188,3 +215,53 @@ class CardsThatAreGone(_Page):
         self.assertEqual(len(self.browser.session['respawn_rolls']), 2)
         self.pick(first)
         self.assertIsNone(self.browser.session.get('respawn_rolls'))
+
+
+class TheCloneCard(_Page):
+    """The fourth card names a dead sleeve, and is held to it."""
+
+    def setUp(self):
+        super().setUp()
+        self.insure(self.old)       # Jorge Jackson I: an insured death
+
+    def die_again_elsewhere(self):
+        """The other door: a new sleeve, insured, and dead too."""
+        with mock.patch("commands.charcreate.get_start_location",
+                        return_value=self.room2):
+            new = charcreate.create_character_from_template(
+                self.account2, _card("Ottilie", "Brandt"), 'female')
+        self.insure(new)
+        self.addCleanup(void_policy, new.sleeve_uid)
+        new.archive_character(reason="death")
+        self.assertEqual(self.account2.respawn_candidate(), new)
+        return new
+
+    def test_control_the_card_clones_the_sleeve_it_names(self):
+        address, html = self.open_a_tab()
+        self.assertIn("Jorge Jackson II", html)
+        response = self.submit(address, 'flash_clone')
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(self.living(), ["Jorge Jackson II"])
+
+    def test_after_another_death_an_old_pages_card_clones_nobody(self):
+        address, html = self.open_a_tab()
+        self.assertIn("Jorge Jackson II", html)
+        self.die_again_elsewhere()
+        response = self.submit(address, 'flash_clone')
+        self.assertEqual(response["Location"], self.url)
+        self.assertEqual(self.said(response), [MSG_CARDS_GONE])
+        self.assertEqual(self.living(), [])
+
+    def test_control_the_page_loaded_after_that_death_clones_its_sleeve(self):
+        self.open_a_tab()
+        self.die_again_elsewhere()
+        address, html = self.open_a_tab()
+        self.assertIn("Ottilie Brandt II", html)
+        self.submit(address, 'flash_clone')
+        self.assertEqual(self.living(), ["Ottilie Brandt II"])
+
+    def test_a_clone_form_that_names_no_load(self):
+        self.open_a_tab()
+        response = self.submit(self.url + "?", 'flash_clone')
+        self.assertEqual(self.said(response), [MSG_CARDS_GONE])
+        self.assertEqual(self.living(), [])

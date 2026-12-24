@@ -21,14 +21,14 @@ The website's "Decant Sleeve" page gives a player the same respawn choice the te
 
 - `Account.respawn_candidate` (typeclasses/accounts.py) returns `last_character` only when that sleeve is ARCHIVED. When the attribute points at a living or a deleted sleeve it clears the attribute and returns None (#2615). Both doors use it, so they agree about what is respawnable.
 - **Respawn branch** (`show_respawn_interface`):
-  - rolls 3 templates with `generate_random_template()` on every load of the page, and keeps them in the Django session under an id of their own (`respawn_rolls`), which the form sends back in a hidden `roll` field. The cards of the most recent `RESPAWN_ROLLS_KEPT` loads are kept; an older load's are dropped;
+  - rolls 3 templates with `generate_random_template()` on every load of the page, and keeps what that load showed in the Django session under an id of its own (`respawn_rolls`): its three cards, and which dead sleeve its flash clone card names. The form's address carries the id back (`action="?roll=<id>"`). It is in the address and not in a hidden field because a browser may put a field's old value back when a page is reloaded. What the most recent `RESPAWN_ROLLS_KEPT` loads showed is kept; an older load's is dropped;
   - passes the templates, the old character, `flash_clone_name` and `flash_clone_refusal` to `web/templates/website/character_respawn_create.html`;
   - heads the page "Your previous sleeve has been archived. Select a new sleeve to decant into.";
   - shows one card per template: name, its rolled sex, and numeric GRIM;
   - shows the flash clone card: the name the clone wakes as (with its generation numeral), the old body's sex and GRIM. When the clone is refused, the refusal text replaces the card (see Flash clone);
   - has no sex selection (#3358, ruling A). The only controls are the `sleeve_choice` radios and the Decant Sleeve button.
 
-**The card picked is the sleeve made (#3965).** With the page open twice in one browser, each tab's cards stay its own: picking a card in the first tab makes the sleeve on that card, not the one at the same position in the newer roll. Owner, 2026-12-23, shown that case with the recommendation "the body made is the one on the card you picked, in whichever tab. Nothing else changes; reloading still rolls new cards as it does now": "Reasonable but this is a bit of an exploit. I can keep spawning cards until I find one I like, but currently, this is meaningless." Read as a yes to the fix; what he says about re-rolling is a remark, and is listed under Not decided.
+**The card picked is the sleeve made (#3965).** With the page open twice in one browser, each tab's cards stay its own: picking a card in the first tab makes the sleeve on that card, not the one at the same position in the newer roll. The flash clone card is held to the same thing: it clones the dead sleeve it named, and after another death an old page's clone card is told the session expired. Owner, 2026-12-23, shown that case with the recommendation "the body made is the one on the card you picked, in whichever tab. Nothing else changes; reloading still rolls new cards as it does now": "Reasonable but this is a bit of an exploit. I can keep spawning cards until I find one I like, but currently, this is meaningless." Read as a yes to the fix; what he says about re-rolling is a remark, and is listed under Not decided.
 
 - **First-character branch**: after the max-character check, the view falls through to the standard form (`super().get(...)`): manual stat allocation, unchanged.
 
@@ -78,11 +78,10 @@ Both doors offer the flash clone only when `world.insurance.flash_clone_refusal(
 
 ## Submitting (POST)
 
-The POST carries two fields:
+The POST carries one field, to an address that names the page load the form came from (`?roll=<id>`):
 
 ```python
-{'sleeve_choice': 'template_0' | 'template_1' | 'template_2' | 'flash_clone',
- 'roll': '<the id of the page load the form came from>'}
+{'sleeve_choice': 'template_0' | 'template_1' | 'template_2' | 'flash_clone'}
 ```
 
 No sex is posted. `CharacterCreateView.post` sends any POST carrying `sleeve_choice` to `handle_respawn_submission`.
@@ -96,11 +95,11 @@ No sex is posted. `CharacterCreateView.post` sends any POST carrying `sleeve_cho
 
 An account with no living sleeve is not asked: it has no body, and its card is acted on as below. A staff account that is owed a respawn while it holds another living sleeve still gets it.
 
-Otherwise:
+Otherwise the view looks up what the named page load showed. A form that names no load (a page from before #3965), or one that is no longer kept (older than the most recent `RESPAWN_ROLLS_KEPT`, or dropped because a card of this browser session has been used since), is told "Session expired. Please try again." and sent back to the create page. Then:
 
-- **Template** (`template_0` to `template_2`): the three templates of the page load named by `roll` are read back. If they are gone (the form names no load, as a page from before #3965 does; or the load is older than the ones kept; or a sleeve has been made since), the player is told the session expired and sent back to the create page. Otherwise `create_character_from_template` makes the sleeve with the sex the template was rolled with (`template.get('sex', 'ambiguous')`; the default only covers a template dict missing the key). Then `world.insurance.forfeit_policy` deletes the dead body's own sleeve policy, a perpetual one included (#3667).
-- **Flash clone**: `account.respawn_candidate()` is asked; with no sleeve from it the player reads "Flash clone source not found." Otherwise `create_flash_clone` is called with that sleeve. It spends an ordinary policy and re-issues a perpetual one in the new body's name (`renew_perpetual`). A `PolicyRefused` shows its text and sends the player back to the choice. The view never sets the clone's sex; `create_flash_clone` inherits it.
-- **Both**: the new sleeve is taken off the grid (see "Web-created sleeves stay off the grid"), `last_character` is cleared, the stored cards of every load are dropped from the session, and the player is redirected to Character Management with a success message.
+- **Template** (`template_0` to `template_2`): the card at that position among the three that page load showed is used: `create_character_from_template` makes the sleeve with the sex the template was rolled with (`template.get('sex', 'ambiguous')`; the default only covers a template dict missing the key). Then `world.insurance.forfeit_policy` deletes the dead body's own sleeve policy, a perpetual one included (#3667).
+- **Flash clone**: `account.respawn_candidate()` is asked; with no sleeve from it the player reads "Flash clone source not found." When that sleeve is not the one this page load's clone card named, the player is told the session expired, as above. Otherwise `create_flash_clone` is called with that sleeve. It spends an ordinary policy and re-issues a perpetual one in the new body's name (`renew_perpetual`). A `PolicyRefused` shows its text and sends the player back to the choice. The view never sets the clone's sex; `create_flash_clone` inherits it.
+- **Both**: the new sleeve is taken off the grid (see "Web-created sleeves stay off the grid"), `last_character` is cleared, what every page load showed is dropped from the session, and the player is redirected to Character Management with a success message.
 
 ## How a sleeve becomes respawnable
 

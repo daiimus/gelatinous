@@ -14,9 +14,8 @@ Respawn Sleeve
         <p class="text-muted">Your previous sleeve has been archived. Select a new sleeve to decant into.</p>
         <hr />
         
-        <form method="post" action="?">
+        <form method="post" action="?roll={{ roll_id }}">
           {% csrf_token %}
-          <input type="hidden" name="roll" value="{{ roll_id }}">
           
           <div class="form-section mb-4">
             {% for template in templates %}

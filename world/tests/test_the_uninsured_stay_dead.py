@@ -21,6 +21,7 @@ Harness notes (see `reference_gelatinous_running_tests`): a room
 broadcast never reaches a test observer; `Character.is_archived` is a
 property; the Django test Client works against the game's URLconf.
 """
+import re
 from unittest import mock
 
 from django.test import Client
@@ -298,6 +299,14 @@ class TheWebDoor(_Gate):
     def messages_of(self, response):
         return [str(m) for m in response.wsgi_request._messages]
 
+    def form_address(self):
+        """Load the page and return where its form submits to: the
+        address names the page load whose cards it shows (#3965)."""
+        url = reverse('character-create')
+        html = self.client.get(url).content.decode()
+        return url + re.search(r'<form method="post" action="(\?[^"]*)">',
+                               html).group(1)
+
     def test_the_card_gives_way_to_the_refusal(self):
         self.die()
         response = self.client.get(reverse('character-create'))
@@ -317,7 +326,7 @@ class TheWebDoor(_Gate):
 
     def test_the_post_is_told_why(self):
         self.die()
-        response = self.client.post(reverse('character-create'),
+        response = self.client.post(self.form_address(),
                                     {'sleeve_choice': 'flash_clone'})
         self.assertEqual(response.status_code, 302)
         self.assertIn(NO_POLICY, self.messages_of(response))
@@ -325,13 +334,10 @@ class TheWebDoor(_Gate):
 
     def test_a_template_pick_forfeits_the_record(self):
         self.insure(); self.die()
-        self.client.get(reverse('character-create'))       # seeds the templates
-        roll = list(self.client.session['respawn_rolls'])[-1]
         with mock.patch("commands.charcreate.get_start_location",
                         return_value=self.room2):
-            response = self.client.post(reverse('character-create'),
-                                        {'sleeve_choice': 'template_0',
-                                         'roll': roll})
+            response = self.client.post(self.form_address(),
+                                        {'sleeve_choice': 'template_0'})
         self.assertEqual(response.status_code, 302)
         self.assertIsNone(policy_for(self.old.sleeve_uid))
 
