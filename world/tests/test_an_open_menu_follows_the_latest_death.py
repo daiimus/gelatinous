@@ -23,7 +23,7 @@ What is pinned here:
 
 * **The rule** (`_archived_since_the_menu_opened`): the account's pointer
   names an archived sleeve, not the one the menu was opened for, archived
-  after the menu opened. It only reads.
+  after the menu opened. It never changes the pointer.
 * **Reconnecting alone** (`Account.at_post_login` -> `show_menu_again`):
   the menu is shown from the start for that sleeve, and nothing is said.
 * **A window that was left sitting** (`CharCreateEvMenu.parse_input`, which
@@ -31,8 +31,9 @@ What is pinned here:
   not taken, whatever it was. Every connection on the account is told why
   and shown the choice for that sleeve, so that none of them is left
   looking at a choice it can no longer make.
-* **A choice that does not come up** (its node fails) leaves the menu's
-  notes as they were, so it still reads as behind.
+* **A choice that is not built** (its node fails) leaves the menu's notes
+  as they were, so it still reads as behind, and nobody is told of a
+  change.
 * **An account that already has its living sleeve** is not turned: the
   menu's own steps answer that, as before.
 * **The menu is the same object.** A new menu over an open one closes it,
@@ -82,6 +83,27 @@ _CARD_NAMES = [("Ilse", "Varga"), ("Odile", "Brandt"), ("Runa", "Strand"),
                ("Petra", "Holm"), ("Signe", "Dahl"), ("Tove", "Lind"),
                ("Agnes", "Berg"), ("Liv", "Moen"), ("Karin", "Vik"),
                ("Edda", "Nord"), ("Greta", "Falk"), ("Maren", "Hauge")]
+
+
+class _Tab:
+    """A connection that compares the way Evennia's sessions do: equal
+    to any other from the same address. Two tabs open in one place."""
+    address = "one place"
+    puppet = puid = None        # what the test's own teardown reads
+
+    def __init__(self):
+        self.protocol_flags = {}
+        self.data_out = Mock()
+        self.sessionhandler = Mock()
+
+    def __eq__(self, other):
+        return getattr(other, "address", None) == self.address
+
+    def __ne__(self, other):
+        return not self == other
+
+    def __hash__(self):
+        return hash(self.address)
 
 
 def _card(first, last):
@@ -485,14 +507,17 @@ class AWindowLeftSitting(_Stage):
         # reaches a menu; it notes who typed and calls `parse_input`.
         here = self.the_first_death()
         later = self.a_later_death()
-        self.menu._session = self.connect()         # last typed in elsewhere
+        elsewhere = self.connect()
+        self.menu._session = elsewhere              # where it was last typed in
         cmd = CmdEvMenuNode()
         cmd.caller, cmd.session, cmd.raw_string = self.player, here, "1"
         cmd.func()
         self.assertIs(self.menu._session, here, "the command did not note who typed")
         self.assertEqual(self.menu_body(), later)
-        self.assertTrue(self.shown(here, UPDATED), self.texts_sent_to(here))
         self.assertFalse(self.shown(here, CONFIRM), "the pick was taken")
+        for window in (here, elsewhere):
+            self.assertIn(UPDATED, self.last_screen(window, CHOICE))
+            self.assertIn(LATER_CLONE, self.last_screen(window, CHOICE))
 
     def _with_a_choice_that_fails(self, error):
         """The choice node as the menu holds it, failing with *error*."""
@@ -503,6 +528,7 @@ class AWindowLeftSitting(_Stage):
     def test_if_the_new_choice_fails_the_menu_is_left_as_it_was(self):
         here = self.the_first_death()
         later = self.a_later_death()
+        second = self.log_in()
         ndb = self.player.ndb
         cards, opened_at = ndb.charcreate_data, ndb.charcreate_opened_at
         with self._with_a_choice_that_fails(RuntimeError("no cards today")):
@@ -513,10 +539,15 @@ class AWindowLeftSitting(_Stage):
         self.assertEqual(ndb.charcreate_opened_at, opened_at)
         self.assertEqual(self.times_shown(here, CHOICE), 1)
         self.assertFalse(self.shown(here, CONFIRM), "the pick was taken")
+        # Nobody is told their choices have changed when none came up.
+        for window in (here, second):
+            self.assertFalse(self.shown(window, UPDATED), self.texts_sent_to(window))
+        self.assertFalse(self.shown(second, CHOICE))
         # It still reads as behind, so the next line turns it.
         self.menu.parse_input("1")
         self.assertEqual(self.menu_body(), later)
         self.assertIn(LATER_CLONE, self.last_screen(here, CHOICE))
+        self.assertIn(UPDATED, self.last_screen(second, CHOICE))
 
     def test_a_fault_evmenu_reports_and_carries_on_from_is_treated_the_same(self):
         # EvMenu turns a KeyError inside a node into a message to the
@@ -528,8 +559,35 @@ class AWindowLeftSitting(_Stage):
         self.assertEqual(self.menu_body(), self.first)
         self.assertFalse(self.shown(here, CONFIRM), "the pick was taken")
         self.assertEqual(self.times_shown(here, CHOICE), 1)
+        self.assertFalse(self.shown(here, UPDATED), self.texts_sent_to(here))
         self.menu.parse_input("1")
         self.assertEqual(self.menu_body(), later)
+
+    def test_on_a_reconnect_a_choice_that_fails_does_not_show_the_old_one(self):
+        gone = self.the_first_death()
+        self.drop(gone)
+        self.a_later_death()
+        with self._with_a_choice_that_fails(KeyError("first_name")):
+            back = self.log_in()
+        self.assertEqual(self.menu_body(), self.first)
+        self.assertFalse(self.shown(back, CHOICE), self.texts_sent_to(back))
+        self.assertFalse(self.shown(back, UPDATED))
+
+    def test_two_tabs_from_one_place_are_two_connections(self):
+        # Evennia's sessions compare equal by address. Told apart by
+        # equality, the second tab would be taken for the one that typed
+        # and shown nothing.
+        self.the_first_death()
+        self.a_later_death()
+        typed_in, other_tab = _Tab(), _Tab()
+        self.assertEqual(typed_in, other_tab)
+        self.connected[:] = [typed_in, other_tab]
+        self.menu._session = typed_in
+        self.menu.parse_input("1")
+        for tab in (typed_in, other_tab):
+            self.assertIn(LATER_CLONE, self.last_screen(tab, CHOICE))
+        self.assertEqual(self.times_shown(typed_in, CHOICE), 1)
+        self.assertEqual(self.times_shown(other_tab, CHOICE), 1)
 
     def test_an_account_that_has_its_living_sleeve_is_answered_as_before(self):
         # A later sleeve was shelved, and the website has since made a

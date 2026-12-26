@@ -896,11 +896,11 @@ def _archived_since_the_menu_opened(caller: Any) -> Optional[Any]:
     that owns the sleeve (`archive_character` sets `last_character`) and
     dates itself (`archived_date`).
 
-    Only reads. None for an empty pointer, for one that names a sleeve
-    that is not archived, and for a sleeve archived before the menu
-    opened: the menu carries on as it was opened. None too for an account
-    that already has its living sleeve and no decant left to make
-    (`_has_its_sleeve_already`): the steps of the menu that ask that
+    Never changes the pointer. None for an empty pointer, for one that
+    names a sleeve that is not archived, and for a sleeve archived before
+    the menu opened: the menu carries on as it was opened. None too for
+    an account that already has its living sleeve and no decant left to
+    make (`_has_its_sleeve_already`): the steps of the menu that ask that
     answer it, as they did.
 
     The two times are the wall clock's. A sleeve archived in the same
@@ -930,13 +930,16 @@ def _turned_to_the_latest_archive(menu: Any, tell: bool) -> bool:
     behind, and a line typed into it must not be taken.
 
     The new choice is shown to every connection on the account, with
-    `MSG_CHOICES_UPDATED` first when *tell*. One menu serves all of an
+    `MSG_CHOICES_UPDATED` above it when *tell*. One menu serves all of an
     account's connections, and after this each of them must be looking at
-    the choice it can actually make.
+    the choice it can actually make. It is laid out for the menu's own
+    session (the one that typed, or has just arrived) and sent as it is
+    to the others.
 
-    If the new choice does not come up (its node raised, or EvMenu
-    reported a fault in it and carried on), the menu's notes are put back
-    as they were, so that it still reads as behind.
+    If the new choice is not built (its node raised, or EvMenu reported
+    a fault in it and carried on), nothing is said about a change, and
+    the menu's notes are put back as they were, so that it still reads
+    as behind.
 
     The menu object stays. In a window that was left sitting, a new menu
     would close this one, and closing a menu on an account with no living
@@ -955,16 +958,18 @@ def _turned_to_the_latest_archive(menu: Any, tell: bool) -> bool:
     _set_menu_context(caller, True, owed)
     try:
         if tell:
-            caller.msg(MSG_CHOICES_UPDATED)
-        menu.goto("respawn_welcome", "")    # shown to the menu's session
+            menu.goto("respawn_welcome", "", notice=MSG_CHOICES_UPDATED)
+        else:
+            menu.goto("respawn_welcome", "")
     finally:
-        if menu.nodetext is screen:         # the new choice did not come up
+        if menu.nodetext is screen:         # the new choice was not built
             (ndb.charcreate_is_respawn, ndb.charcreate_old_character,
              ndb.charcreate_data, ndb.charcreate_opened_at) = notes
 
-    shown_to = menu._session
+    shown_to = menu._session                # `goto` showed it there
     if menu.nodetext is not screen and shown_to is not None:
-        # Sessions compare equal by address, so by identity.
+        # Sessions compare equal by address, so by identity: two windows
+        # from one place are two connections.
         for session in caller.sessions.all():
             if session is not shown_to:
                 caller.msg(text=(menu.nodetext, {"type": "menu"}), session=session)
@@ -979,7 +984,8 @@ def show_menu_again(menu: Any) -> None:
     At the step where they left off; or, when a sleeve of the account was
     archived after the menu opened, from the start of the respawn menu for
     that sleeve (#3982). Nothing is said about it: they typed nothing from
-    the old screen.
+    the old screen. If that choice cannot be built, the old screen is not
+    shown in its place: nothing on it could be taken.
     """
     if (isinstance(menu, CharCreateEvMenu)
             and _turned_to_the_latest_archive(menu, tell=False)):
@@ -1094,6 +1100,13 @@ def respawn_welcome(caller, raw_string, **kwargs):
 Select a consciousness vessel:
 
 """
+
+    # Said above the choice when the menu has just turned to this body
+    # (`_turned_to_the_latest_archive`). One message with the choice it
+    # speaks of: a connection reads both, or neither.
+    notice = kwargs.get("notice")
+    if notice:
+        text = f"\n{notice}\n{text}"
     
     # Display templates
     for i, template in enumerate(templates, 1):

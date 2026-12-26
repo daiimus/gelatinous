@@ -152,7 +152,8 @@ An archive names itself on the account that owns the sleeve
 (`last_character`) and dates itself (`archived_date`). The open menu is
 behind when that pointer names an archived sleeve that is not the menu's
 own and was archived after the menu opened
-(`_archived_since_the_menu_opened`; it only reads). An account that
+(`_archived_since_the_menu_opened`; it never changes the pointer). An
+account that
 already has its living sleeve and no decant left to make is left out of
 this: `_has_its_sleeve_already` answers it at the menu's own steps, as
 before.
@@ -175,12 +176,14 @@ It is asked in two places:
 - **A line typed** (`CharCreateEvMenu.parse_input`, which all input to
   the menu passes through). In a window that was left sitting the old
   screen is still up, so the line was chosen from it. It is not taken,
-  whatever it was. Every connection on the account reads "Your sleeve
-  records changed while this menu was open. These are your choices now."
-  and is shown the choice for that sleeve: one menu serves all of an
+  whatever it was. Every connection on the account is shown the choice
+  for that sleeve, with "Your sleeve records changed while this menu was
+  open. These are your choices now." above it: one menu serves all of an
   account's connections, and none of them is left looking at a choice it
-  can no longer make. Not put to the owner, neither the case nor the
-  line.
+  can no longer make. The line and the choice are one message, laid out
+  for the connection that typed; a reconnect before anything is chosen
+  shows that screen again as it was, line included. Not put to the
+  owner, neither the case nor the line.
 
 What follows from the rule, none of it put to the owner:
 
@@ -198,9 +201,10 @@ What follows from the rule, none of it put to the owner:
   by an older death of its own). The menu carries on as it was opened and
   the pointer is left alone.
 
-Not covered: an archive that is half-way when a line is typed (the
-website's shelve runs on its own thread). `archive_character` sets
-`last_character`, then marks the sleeve archived, then writes
+Not covered: an archive that is half-way when the question is asked, by
+a line typed or by a reconnect (the website's shelve runs on its own
+thread). Of what `archive_character` writes, three things matter here, in
+this order: `last_character`, the flag that marks the sleeve archived,
 `archived_date`.
 
 - Between the first and the second the sleeve still reads as living. A
@@ -208,16 +212,23 @@ website's shelve runs on its own thread). `archive_character` sets
   (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting and Edge cases,
   4), and the menu carries on as it was opened. A pick in the respawn
   menu is answered by `already_decanted`, which clears the pointer too
-  and wakes the player in the sleeve that is being shelved. Both were so
-  before this rule.
+  and wakes the player in the sleeve that is being shelved (staff with
+  several living sleeves are shown the list). Both were so before this
+  rule.
 - Between the second and the third the sleeve is owed for but has no date
-  yet. A line typed then is acted on as the menu stood. If it is the line
-  that decants (`y` at the confirmation, or a `4` that is accepted), the
-  fault this section is about happens.
+  yet. A reconnect then shows the menu as it stood. A line typed then is
+  acted on as the menu stood, and if it is the line that decants (`y` at
+  the confirmation, or a `4` that is accepted), the fault this section is
+  about happens.
+- A menu that turns notes the time it turned. A second archive dated in
+  the instant between the question and that note reads as older than the
+  menu, and the menu does not turn to it. It takes two archives at once,
+  so staff.
 
-If the choice for the later sleeve does not come up (its node fails), a
-line typed is still not taken, the menu's notes are put back as they were,
-and the menu still reads as behind.
+If the choice for the later sleeve is not built (its node fails), nothing
+is said about a change, a line typed is still not taken, the menu's notes
+are put back as they were, and the menu still reads as behind. On a
+reconnect the old screen is not shown in its place.
 
 The menu object is the same one throughout. In a window left sitting,
 starting a new menu would close the open one, and the `cmd_on_exit`
