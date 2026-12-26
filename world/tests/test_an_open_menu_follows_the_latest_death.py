@@ -27,9 +27,11 @@ What is pinned here:
 * **Reconnecting alone** (`Account.at_post_login` -> `show_menu_again`):
   the menu is shown from the start for that sleeve, and nothing is said.
 * **A window that was left sitting** (`CharCreateEvMenu.parse_input`, which
-  everything typed passes through): what was typed from the old screen is
-  not taken, whatever it was. The connection that typed is told why and
-  shown the choice for that sleeve; no other connection is told.
+  everything typed passes through): the line typed from the old screen is
+  not taken, whatever it was. Every connection on the account is told why
+  and shown the choice for that sleeve, so that none of them is left
+  looking at a choice it can no longer make.
+* **A choice that cannot be built** leaves the menu as it was.
 * **The menu is the same object.** A new menu over an open one closes it,
   and closing a menu on an account with no living sleeve disconnects the
   connection still using it.
@@ -37,7 +39,8 @@ What is pinned here:
   elsewhere lived and was archived becomes the respawn menu. Not put to the
   owner.
 * **What does not turn a menu**: an empty pointer, a pointer to a sleeve
-  that is not archived, and a sleeve archived before the menu opened.
+  that is not archived, a sleeve archived before the menu opened, and one
+  whose archive has not written its date yet.
 
 Harness notes: a real account, the real menu stepped with `parse_input`
 (synchronous; no reactor under `evennia test`, #3211), and plain `Mock`
@@ -48,10 +51,12 @@ one, in its order; its flash clone card by the real `create_flash_clone`.
 The cards are fixed, not rolled.
 """
 import itertools
+import re
 from unittest.mock import Mock, patch
 
 from django.test import override_settings
 from evennia import create_object
+from evennia.utils.evmenu import CmdEvMenuNode
 from evennia.utils.test_resources import EvenniaTest
 
 from commands import charcreate
@@ -442,16 +447,65 @@ class AWindowLeftSitting(_Stage):
             self.menu.parse_input("4")              # chosen from the new screen
         clone.assert_called_once_with(self.player, later)
 
-    def test_only_the_connection_that_typed_is_told(self):
+    def test_every_connection_on_the_account_is_shown_the_new_choice(self):
         here = self.the_first_death()
         self.a_later_death()
         second = self.log_in()                      # told of the decant (#3977)
         self.assertTrue(self.shown(second, NOTICE), self.texts_sent_to(second))
-        self.assertEqual(self.menu_body(), self.first, "the menu turned before its window typed")
+        self.assertEqual(self.menu_body(), self.first, "the menu turned before a line was typed")
         self.menu.parse_input("1")                  # typed in the first window
+        for window in (here, second):
+            self.assertTrue(self.shown(window, UPDATED), self.texts_sent_to(window))
+            self.assertIn(LATER_CLONE, self.last_screen(window, CHOICE))
+        self.assertIs(self.menu._session, here, "the menu forgot who typed")
+
+    def test_a_window_that_did_not_type_is_not_left_on_the_old_screen(self):
+        # The other window types first and the menu turns. The window
+        # that was left sitting then picks: from a screen it was shown.
+        here = self.the_first_death()
+        self.a_later_death()
+        second = self.log_in()
+        self.has_typed(second)
+        self.menu.parse_input("look")               # typed in the second window
+        self.assertIn(LATER_CLONE, self.last_screen(here, CHOICE))
         self.assertTrue(self.shown(here, UPDATED), self.texts_sent_to(here))
-        self.assertFalse(self.shown(second, UPDATED), self.texts_sent_to(second))
-        self.assertFalse(self.shown(second, CHOICE))
+        self.has_typed(here)
+        self.menu.parse_input("1")
+        picked = re.search(r"Selected: \|c([^|]+)\|n", self.last_screen(here, CONFIRM))
+        self.assertIsNotNone(picked, self.last_screen(here, CONFIRM))
+        self.assertIn(picked.group(1), self.last_screen(here, CHOICE),
+                      "the card taken was not on the screen this window was shown")
+
+    def test_a_line_typed_through_the_menus_own_command_is_asked_too(self):
+        # Stock EvMenu's command on the account is the one way input
+        # reaches a menu; it notes who typed and calls `parse_input`.
+        here = self.the_first_death()
+        later = self.a_later_death()
+        cmd = CmdEvMenuNode()
+        cmd.caller, cmd.session, cmd.raw_string = self.player, here, "1"
+        cmd.func()
+        self.assertEqual(self.menu_body(), later)
+        self.assertTrue(self.shown(here, UPDATED), self.texts_sent_to(here))
+        self.assertFalse(self.shown(here, CONFIRM), "the pick was taken")
+
+    def test_if_the_new_choice_cannot_be_built_the_menu_is_left_as_it_was(self):
+        here = self.the_first_death()
+        later = self.a_later_death()
+        ndb = self.player.ndb
+        cards, opened_at = ndb.charcreate_data, ndb.charcreate_opened_at
+        with patch("commands.charcreate.respawn_welcome",
+                   side_effect=RuntimeError("no cards today")):
+            with self.assertRaises(RuntimeError):
+                self.menu.parse_input("1")
+        self.assertEqual(self.menu_body(), self.first)
+        self.assertIs(ndb.charcreate_data, cards)
+        self.assertEqual(ndb.charcreate_opened_at, opened_at)
+        self.assertFalse(self.shown(here, UPDATED), self.texts_sent_to(here))
+        self.assertEqual(self.times_shown(here, CHOICE), 1)
+        # It still reads as behind, so the next line turns it.
+        self.menu.parse_input("1")
+        self.assertEqual(self.menu_body(), later)
+        self.assertIn(LATER_CLONE, self.last_screen(here, CHOICE))
 
     def test_control_a_line_sent_to_the_account_reaches_both(self):
         here = self.the_first_death()
@@ -479,7 +533,7 @@ class WhatDoesNotTurnAMenu(_Stage):
         living.db.archived_date = self.player.ndb.charcreate_opened_at + 60
         self.player.db.last_character = living
         self.assertIsNone(charcreate._archived_since_the_menu_opened(self.player))
-        self.assertFalse(charcreate._turned_to_the_latest_archive(self.player))
+        self.assertFalse(charcreate._turned_to_the_latest_archive(self.menu, tell=True))
         self.assertEqual(self.player.db.last_character, living)
         self.assertEqual(self.menu_body(), self.first)
 
@@ -487,6 +541,20 @@ class WhatDoesNotTurnAMenu(_Stage):
         self.the_first_death()
         later = self.a_later_death()
         self.assertEqual(charcreate._archived_since_the_menu_opened(self.player), later)
+
+    def test_a_sleeve_archived_in_the_instant_the_menu_opened_counts_as_since(self):
+        self.the_first_death()
+        later = self.a_later_death()
+        later.db.archived_date = self.player.ndb.charcreate_opened_at
+        self.assertEqual(charcreate._archived_since_the_menu_opened(self.player), later)
+
+    def test_a_sleeve_whose_archive_has_not_written_its_date_does_not(self):
+        # `archive_character` writes the date last, and the website's
+        # shelve runs on another thread.
+        self.the_first_death()
+        later = self.a_later_death()
+        later.db.archived_date = None
+        self.assertIsNone(charcreate._archived_since_the_menu_opened(self.player))
 
     def _a_menu_for_a_body_of_another_account(self):
         """Staff in a body that belongs to another account are given that

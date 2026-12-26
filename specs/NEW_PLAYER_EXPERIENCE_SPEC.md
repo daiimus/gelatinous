@@ -144,9 +144,9 @@ with the time it opened (`_set_menu_context`). Nothing closes a menu when
 its connection drops, and the website is a second door. So an account can
 pick a sleeve on the website and have that sleeve archived in turn while a
 menu sits open. The ordinary way is to shelve it on the website. A death is
-far rarer: a sleeve with nobody in it is off the grid, the first thing its
-player types closes the old menu (`already_decanted`), and a death that
-completes with the player connected starts a new menu.
+far rarer: a sleeve with nobody in it is off the grid and cannot be
+attacked, and a death that completes with its player in the body starts
+a new menu over the open one.
 
 An archive names itself on the account that owns the sleeve
 (`last_character`) and dates itself (`archived_date`). The open menu is
@@ -167,13 +167,15 @@ It is asked in two places:
   with the recommendation that when the open menu belongs to an earlier
   death it is closed and a fresh one opened for the body that just died:
   "You may."
-- **Anything typed** (`CharCreateEvMenu.parse_input`, which all input to
+- **A line typed** (`CharCreateEvMenu.parse_input`, which all input to
   the menu passes through). In a window that was left sitting the old
-  screen is still up, so what was typed was chosen from it. It is not
-  taken, whatever it was. The connection that typed reads "Your sleeve
+  screen is still up, so the line was chosen from it. It is not taken,
+  whatever it was. Every connection on the account reads "Your sleeve
   records changed while this menu was open. These are your choices now."
-  and is shown the choice for that sleeve; no other connection is told.
-  Not put to the owner, neither the case nor the line.
+  and is shown the choice for that sleeve: one menu serves all of an
+  account's connections, and none of them is left looking at a choice it
+  can no longer make. Not put to the owner, neither the case nor the
+  line.
 
 What follows from the rule, none of it put to the owner:
 
@@ -182,19 +184,29 @@ What follows from the rule, none of it put to the owner:
   ways.
 - **Staff, who may hold several sleeves,** and shelve another living
   sleeve while a death's menu is open: the menu turns to the shelved
-  sleeve, which is never cloned. The website and a new login answer the
-  same way.
+  sleeve, which is never cloned, so the dead body's clone is no longer
+  offered in that menu. The website's Decant Sleeve page answers that
+  state the same way.
 - **What does not turn a menu:** an empty pointer; a pointer to a sleeve
   that is not archived; a sleeve archived before the menu opened (so the
   menu a staff account is given for another account's body is not turned
   by an older death of its own). The menu carries on as it was opened and
   the pointer is left alone.
 
-Not covered: an archive whose pointer is cleared before it finishes. The
-archive sets `last_character` before it marks the sleeve archived, and a
-load of the Decant Sleeve page landing between the two clears the pointer
-(`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting and Edge cases, 4).
-The pointer is then empty and the menu carries on as it was opened.
+Not covered, both about an archive that is half-way (the website's shelve
+runs on its own thread):
+
+- `archive_character` sets `last_character` before it marks the sleeve
+  archived, and a load of the Decant Sleeve page landing between the two
+  clears the pointer (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`,
+  Submitting and Edge cases, 4). The pointer is then empty and the menu
+  carries on as it was opened.
+- It writes `archived_date` last. A line typed after the sleeve is marked
+  archived and before the date is written is acted on as the menu stood;
+  the next line is asked again.
+
+If the choice for the later sleeve cannot be built, nothing is changed and
+the error surfaces: the menu still reads as behind.
 
 The menu object is the same one throughout. In a window left sitting,
 starting a new menu would close the open one, and the `cmd_on_exit`
