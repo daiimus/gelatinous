@@ -355,10 +355,10 @@ class Account(DefaultAccount):
             # with nothing to show, one whose first step failed, is left
             # to the notice below: something is better than silence.)
             #
-            # The menu may also be older than the account's last death
-            # (#3982): the player picked a sleeve on the website while it
-            # sat open, and that sleeve has been archived since. Then it
-            # is shown from the start, as the respawn menu for that death
+            # The menu may also be behind the account (#3982): the player
+            # picked a sleeve on the website while it sat open, and that
+            # sleeve has been archived since. Then it is shown from the
+            # start, as the respawn menu for that sleeve
             # (`show_menu_again`).
             others = [s for s in self.sessions.all() if s is not session]
             if session is not None and not others and menu.nodetext:

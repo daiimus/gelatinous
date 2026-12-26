@@ -20,9 +20,7 @@ class _Caller:
     node asks an account first (#3932): a free slot, no living sleeve,
     one connected session. `_evmenu` is None because a real ndb reads
     None for a name nobody set, and the nodes ask it which connection
-    answered the menu (#3958). It also asks whether a later death is on
-    record than the one the menu was opened for (#3982); here there is
-    none."""
+    answered the menu (#3958)."""
     class _NDB:
         def __init__(self):
             self.charcreate_data = {}
@@ -38,8 +36,6 @@ class _Caller:
         if text is not None: self.seen.append(text)
     def check_available_slots(self, **kw):
         return None
-    def respawn_owed(self):
-        return False
 
 
 def _template(sex="female"):
