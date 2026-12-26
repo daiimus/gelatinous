@@ -42,6 +42,8 @@ refills by selling that stock.
 The other half of #2479 — the register debited when nobody was paid —
 was already fixed under #2814 and is pinned here.
 """
+from unittest.mock import patch
+
 from evennia import create_object
 from evennia.utils.test_resources import EvenniaTest
 
@@ -50,9 +52,32 @@ from evennia.utils.test_resources import EvenniaTest
 # nothing about the crowd half either. Imported per test.
 from world.butchery import RAT_PRODUCTS
 from world.crowd import crowd_system
+from world.weather import weather_system
 
 
 class TestTheStreetCountsBodies(EvenniaTest):
+    """The hour and the weather are held still (#3984).
+
+    The level is `max(0, int(round(total)))`, and the total carries the
+    colony hour and the weather as well as the bodies. Left to the clock,
+    two more bodies did not raise it for five hours of every day: in the
+    small hours the total was below zero before and after, and at noon
+    in clear weather it went from 1.5 to 2.5, which `round` gives as 2
+    both times. Here both modifiers are 0, so what is measured is the
+    bodies.
+    """
+    HOUR, WEATHER = 10, "overcast"
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(crowd_system.time_modifiers[self.HOUR], 0.0)
+        self.assertEqual(crowd_system.weather_modifiers[self.WEATHER], 0.0)
+        patcher = patch("world.gametime.colony_hour", return_value=self.HOUR)
+        patcher.start(); self.addCleanup(patcher.stop)
+        patcher = patch.object(weather_system, "get_current_weather",
+                               return_value=self.WEATHER)
+        patcher.start(); self.addCleanup(patcher.stop)
+
     def level(self):
         return crowd_system.calculate_crowd_level(self.room1)
 
@@ -68,6 +93,13 @@ class TestTheStreetCountsBodies(EvenniaTest):
         self.npc("a stranger")
         self.npc("another stranger")
         self.assertGreater(self.level(), before)
+
+    def test_control_the_hour_does_move_the_level(self):
+        # What the two patches hold still. Without them this test's
+        # neighbours read the wall clock.
+        at_ten = self.level()
+        with patch("world.gametime.colony_hour", return_value=1):
+            self.assertLess(self.level(), at_ten)
 
     def test_several_npcs_raise_it_further(self):
         before = self.level()
