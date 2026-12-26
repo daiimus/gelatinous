@@ -152,10 +152,15 @@ An archive names itself on the account that owns the sleeve
 (`last_character`) and dates itself (`archived_date`). The open menu is
 behind when that pointer names an archived sleeve that is not the menu's
 own and was archived after the menu opened
-(`_archived_since_the_menu_opened`; it only reads). The menu then becomes
-the respawn menu for that sleeve, from the start: new cards, that body's
-flash clone line or its refusal, and nothing typed so far kept. The flash
-clone it offers and the policy a new sleeve forfeits are then that body's.
+(`_archived_since_the_menu_opened`; it only reads). An account that
+already has its living sleeve and no decant left to make is left out of
+this: `_has_its_sleeve_already` answers it at the menu's own steps, as
+before.
+
+A menu that is behind becomes the respawn menu for that sleeve, from the
+start: new cards, that body's flash clone line or its refusal, and nothing
+typed so far kept. The flash clone it offers and the policy a new sleeve
+forfeits are then that body's.
 
 It is asked in two places:
 
@@ -193,20 +198,26 @@ What follows from the rule, none of it put to the owner:
   by an older death of its own). The menu carries on as it was opened and
   the pointer is left alone.
 
-Not covered, both about an archive that is half-way (the website's shelve
-runs on its own thread):
+Not covered: an archive that is half-way when a line is typed (the
+website's shelve runs on its own thread). `archive_character` sets
+`last_character`, then marks the sleeve archived, then writes
+`archived_date`.
 
-- `archive_character` sets `last_character` before it marks the sleeve
-  archived, and a load of the Decant Sleeve page landing between the two
-  clears the pointer (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`,
-  Submitting and Edge cases, 4). The pointer is then empty and the menu
-  carries on as it was opened.
-- It writes `archived_date` last. A line typed after the sleeve is marked
-  archived and before the date is written is acted on as the menu stood;
-  the next line is asked again.
+- Between the first and the second the sleeve still reads as living. A
+  load of the Decant Sleeve page then clears the pointer
+  (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting and Edge cases,
+  4), and the menu carries on as it was opened. A pick in the respawn
+  menu is answered by `already_decanted`, which clears the pointer too
+  and wakes the player in the sleeve that is being shelved. Both were so
+  before this rule.
+- Between the second and the third the sleeve is owed for but has no date
+  yet. A line typed then is acted on as the menu stood. If it is the line
+  that decants (`y` at the confirmation, or a `4` that is accepted), the
+  fault this section is about happens.
 
-If the choice for the later sleeve cannot be built, nothing is changed and
-the error surfaces: the menu still reads as behind.
+If the choice for the later sleeve does not come up (its node fails), a
+line typed is still not taken, the menu's notes are put back as they were,
+and the menu still reads as behind.
 
 The menu object is the same one throughout. In a window left sitting,
 starting a new menu would close the open one, and the `cmd_on_exit`

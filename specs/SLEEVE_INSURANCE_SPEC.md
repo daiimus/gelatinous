@@ -321,10 +321,11 @@ dying one, and its message says a shelve is not a death.
 **A fresh character after a death.** Both template finalizers (telnet and
 web) call `forfeit_policy(dead_body)`, buyer-scoped (Q5; a standing record
 is forfeited too). A telnet menu left open while a later sleeve of the
-account was archived turns to that sleeve before anything typed is acted
+account was archived turns to that sleeve before a line typed is acted
 on, so the record it forfeits is that sleeve's (#3982;
 `NEW_PLAYER_EXPERIENCE_SPEC.md`, A menu left open while a later sleeve is
-archived).
+archived, which also names the moments inside an archive when it does
+not).
 
 **Players learn before it matters**, since every existing player character
 starts uninsured and an uninsured death is permanent:

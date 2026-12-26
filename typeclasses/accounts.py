@@ -364,7 +364,7 @@ class Account(DefaultAccount):
             if session is not None and not others and menu.nodetext:
                 from commands.charcreate import show_menu_again
                 menu._session = session
-                show_menu_again(self, menu)
+                show_menu_again(menu)
                 return
             self.msg(
                 "|yYou're already decanting a sleeve in another "

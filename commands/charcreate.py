@@ -898,21 +898,26 @@ def _archived_since_the_menu_opened(caller: Any) -> Optional[Any]:
 
     Only reads. None for an empty pointer, for one that names a sleeve
     that is not archived, and for a sleeve archived before the menu
-    opened: the menu carries on as it was opened.
+    opened: the menu carries on as it was opened. None too for an account
+    that already has its living sleeve and no decant left to make
+    (`_has_its_sleeve_already`): the steps of the menu that ask that
+    answer it, as they did.
 
     The two times are the wall clock's. A sleeve archived in the same
     instant the menu opened counts as archived since. One with no date
-    yet does not: an archive writes its date last, so a line typed while
-    an archive on a website thread is half-way is acted on as it was
-    before this check existed, and the next line is asked again.
+    yet does not: an archive writes its date after the flag that marks
+    the sleeve archived, and the website's shelve runs on its own thread,
+    so a line typed between the two is acted on as the menu stood.
     """
     opened_at = caller.ndb.charcreate_opened_at
     if opened_at is None or not caller.respawn_owed():
         return None
-    owed = caller.db.last_character
-    if owed == caller.ndb.charcreate_old_character:
+    owed = caller.db.last_character     # may have been cleared since the line above
+    if owed is None or owed == caller.ndb.charcreate_old_character:
         return None
     if (owed.db.archived_date or 0) < opened_at:
+        return None
+    if _has_its_sleeve_already(caller):
         return None
     return owed
 
@@ -920,17 +925,18 @@ def _archived_since_the_menu_opened(caller: Any) -> Optional[Any]:
 def _turned_to_the_latest_archive(menu: Any, tell: bool) -> bool:
     """
     Make an open menu the respawn menu for a sleeve archived since it
-    opened, and show it from the start. Returns whether it had to: False
-    means the menu was current and nothing was changed or shown.
+    opened, and show it from the start. Returns False when the menu was
+    current: nothing was changed or shown. Returns True when it was
+    behind, and a line typed into it must not be taken.
 
-    Shown to every connection on the account, with `MSG_CHOICES_UPDATED`
-    first when *tell*. One menu serves all of an account's connections,
-    and after this each of them must be looking at the choice it can
-    actually make.
+    The new choice is shown to every connection on the account, with
+    `MSG_CHOICES_UPDATED` first when *tell*. One menu serves all of an
+    account's connections, and after this each of them must be looking at
+    the choice it can actually make.
 
-    The new choice is built before the menu is asked to show it. If it
-    cannot be built, the notes are put back as they were and the error
-    surfaces: the menu still reads as behind.
+    If the new choice does not come up (its node raised, or EvMenu
+    reported a fault in it and carried on), the menu's notes are put back
+    as they were, so that it still reads as behind.
 
     The menu object stays. In a window that was left sitting, a new menu
     would close this one, and closing a menu on an account with no living
@@ -943,30 +949,29 @@ def _turned_to_the_latest_archive(menu: Any, tell: bool) -> bool:
         return False
 
     ndb = caller.ndb
-    before = (ndb.charcreate_is_respawn, ndb.charcreate_old_character,
-              ndb.charcreate_data, ndb.charcreate_opened_at)
+    notes = (ndb.charcreate_is_respawn, ndb.charcreate_old_character,
+             ndb.charcreate_data, ndb.charcreate_opened_at)
+    screen = menu.nodetext
     _set_menu_context(caller, True, owed)
-    built = False
-    try:
-        respawn_welcome(caller, "")     # rolls the cards, reads the body
-        built = True
-    finally:
-        if not built:
-            (ndb.charcreate_is_respawn, ndb.charcreate_old_character,
-             ndb.charcreate_data, ndb.charcreate_opened_at) = before
-
-    typed_in = menu._session
-    menu._session = None                # to every connection on the account
     try:
         if tell:
-            menu.msg(MSG_CHOICES_UPDATED)
-        menu.goto("respawn_welcome", "")
+            caller.msg(MSG_CHOICES_UPDATED)
+        menu.goto("respawn_welcome", "")    # shown to the menu's session
     finally:
-        menu._session = typed_in
+        if menu.nodetext is screen:         # the new choice did not come up
+            (ndb.charcreate_is_respawn, ndb.charcreate_old_character,
+             ndb.charcreate_data, ndb.charcreate_opened_at) = notes
+
+    shown_to = menu._session
+    if menu.nodetext is not screen and shown_to is not None:
+        # Sessions compare equal by address, so by identity.
+        for session in caller.sessions.all():
+            if session is not shown_to:
+                caller.msg(text=(menu.nodetext, {"type": "menu"}), session=session)
     return True
 
 
-def show_menu_again(account: Any, menu: Any) -> None:
+def show_menu_again(menu: Any) -> None:
     """
     Show an open menu to the connection it has just been pointed at: a
     player who reconnects alone (`Account.at_post_login`, #3980).
@@ -976,7 +981,8 @@ def show_menu_again(account: Any, menu: Any) -> None:
     that sleeve (#3982). Nothing is said about it: they typed nothing from
     the old screen.
     """
-    if isinstance(menu, CharCreateEvMenu) and _turned_to_the_latest_archive(menu, tell=False):
+    if (isinstance(menu, CharCreateEvMenu)
+            and _turned_to_the_latest_archive(menu, tell=False)):
         return
     menu.display_nodetext()
 

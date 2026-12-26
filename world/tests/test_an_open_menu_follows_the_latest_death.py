@@ -31,7 +31,10 @@ What is pinned here:
   not taken, whatever it was. Every connection on the account is told why
   and shown the choice for that sleeve, so that none of them is left
   looking at a choice it can no longer make.
-* **A choice that cannot be built** leaves the menu as it was.
+* **A choice that does not come up** (its node fails) leaves the menu's
+  notes as they were, so it still reads as behind.
+* **An account that already has its living sleeve** is not turned: the
+  menu's own steps answer that, as before.
 * **The menu is the same object.** A new menu over an open one closes it,
   and closing a menu on an account with no living sleeve disconnects the
   connection still using it.
@@ -136,7 +139,8 @@ class _Stage(EvenniaTest):
 
     def has_typed(self, session):
         """The menu notes the session behind each line of input
-        (`CmdEvMenuNode`); from then on its text goes to that one alone."""
+        (`CmdEvMenuNode`); its text then goes to that one, and a turn is
+        shown to the others as well."""
         self.player.ndb._evmenu._session = session
 
     def drop(self, session):
@@ -481,31 +485,75 @@ class AWindowLeftSitting(_Stage):
         # reaches a menu; it notes who typed and calls `parse_input`.
         here = self.the_first_death()
         later = self.a_later_death()
+        self.menu._session = self.connect()         # last typed in elsewhere
         cmd = CmdEvMenuNode()
         cmd.caller, cmd.session, cmd.raw_string = self.player, here, "1"
         cmd.func()
+        self.assertIs(self.menu._session, here, "the command did not note who typed")
         self.assertEqual(self.menu_body(), later)
         self.assertTrue(self.shown(here, UPDATED), self.texts_sent_to(here))
         self.assertFalse(self.shown(here, CONFIRM), "the pick was taken")
 
-    def test_if_the_new_choice_cannot_be_built_the_menu_is_left_as_it_was(self):
+    def _with_a_choice_that_fails(self, error):
+        """The choice node as the menu holds it, failing with *error*."""
+        def broken(caller, raw_string, **kwargs):
+            raise error
+        return patch.dict(self.menu._menutree, {"respawn_welcome": broken})
+
+    def test_if_the_new_choice_fails_the_menu_is_left_as_it_was(self):
         here = self.the_first_death()
         later = self.a_later_death()
         ndb = self.player.ndb
         cards, opened_at = ndb.charcreate_data, ndb.charcreate_opened_at
-        with patch("commands.charcreate.respawn_welcome",
-                   side_effect=RuntimeError("no cards today")):
+        with self._with_a_choice_that_fails(RuntimeError("no cards today")):
             with self.assertRaises(RuntimeError):
                 self.menu.parse_input("1")
         self.assertEqual(self.menu_body(), self.first)
         self.assertIs(ndb.charcreate_data, cards)
         self.assertEqual(ndb.charcreate_opened_at, opened_at)
-        self.assertFalse(self.shown(here, UPDATED), self.texts_sent_to(here))
         self.assertEqual(self.times_shown(here, CHOICE), 1)
+        self.assertFalse(self.shown(here, CONFIRM), "the pick was taken")
         # It still reads as behind, so the next line turns it.
         self.menu.parse_input("1")
         self.assertEqual(self.menu_body(), later)
         self.assertIn(LATER_CLONE, self.last_screen(here, CHOICE))
+
+    def test_a_fault_evmenu_reports_and_carries_on_from_is_treated_the_same(self):
+        # EvMenu turns a KeyError inside a node into a message to the
+        # player and returns as if nothing had happened.
+        here = self.the_first_death()
+        later = self.a_later_death()
+        with self._with_a_choice_that_fails(KeyError("first_name")):
+            self.menu.parse_input("1")
+        self.assertEqual(self.menu_body(), self.first)
+        self.assertFalse(self.shown(here, CONFIRM), "the pick was taken")
+        self.assertEqual(self.times_shown(here, CHOICE), 1)
+        self.menu.parse_input("1")
+        self.assertEqual(self.menu_body(), later)
+
+    def test_an_account_that_has_its_living_sleeve_is_answered_as_before(self):
+        # A later sleeve was shelved, and the website has since made a
+        # third that is alive, with the pointer still on the shelved one
+        # (the website clears it last). Nothing is left to decant.
+        here = self.the_first_death()
+        self.a_later_death()
+        living = self.sleeve("Web Made I")
+        self.assertIsNone(charcreate._archived_since_the_menu_opened(self.player))
+        self.menu.parse_input("1")
+        self.assertFalse(self.shown(here, UPDATED), self.texts_sent_to(here))
+        self.assertIsNone(self.player.ndb._evmenu, "the menu stayed open")
+        self.puppet.assert_called_once_with(here, living)
+
+    def test_staff_owed_a_respawn_beside_a_living_sleeve_are_still_turned(self):
+        # The slot limit does not apply to staff, so with a living sleeve
+        # they still have a decant to make (`_has_its_sleeve_already`).
+        self.player.permissions.add("Developer")
+        here = self.the_first_death()
+        later = self.a_later_death()
+        self.sleeve("Web Made I")
+        self.menu.parse_input("1")
+        self.assertTrue(self.shown(here, UPDATED), self.texts_sent_to(here))
+        self.assertEqual(self.menu_body(), later)
 
     def test_control_a_line_sent_to_the_account_reaches_both(self):
         here = self.the_first_death()
@@ -549,8 +597,9 @@ class WhatDoesNotTurnAMenu(_Stage):
         self.assertEqual(charcreate._archived_since_the_menu_opened(self.player), later)
 
     def test_a_sleeve_whose_archive_has_not_written_its_date_does_not(self):
-        # `archive_character` writes the date last, and the website's
-        # shelve runs on another thread.
+        # `archive_character` writes the date after the flag that marks
+        # the sleeve archived, and the website's shelve runs on another
+        # thread.
         self.the_first_death()
         later = self.a_later_death()
         later.db.archived_date = None
@@ -599,7 +648,7 @@ class WhatDoesNotTurnAMenu(_Stage):
         self.the_first_death()
         self.a_later_death()
         other = Mock()
-        charcreate.show_menu_again(self.player, other)
+        charcreate.show_menu_again(other)
         other.display_nodetext.assert_called_once()
         other.goto.assert_not_called()
         self.assertEqual(self.menu_body(), self.first)
