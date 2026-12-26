@@ -28,7 +28,9 @@ system-to-player messaging should follow these rules.
      on the account (the connection that ran it dropped; nothing closes a
      menu when that happens) → the menu is shown again to the returning
      session, at the step where they left off, and no message is given
-     (#3980).
+     (#3980). When a later death is on record than the one the menu was
+     opened for, it is shown from the start instead, as the respawn menu
+     for that death (#3982; see "A menu left open across a later death").
    - Exactly one live sleeve → auto-puppet.
    - Two or more → the sleeve picker, scoped to the live ones (#2614).
 
@@ -132,7 +134,52 @@ when it does not simply succeed:
 A staff account that is in the menu because a body it was puppeting died,
 when that body belongs to another account, is owed nothing itself (the
 respawn is recorded on the owning account). If it has a living sleeve of its
-own it is answered by the second case and woken in that sleeve.
+own it is answered by the second case and woken in that sleeve. If it has
+none, but its own last sleeve is archived and on record as owed, the menu
+turns to that sleeve by the rule below (#3982).
+
+### A menu left open across a later death (#3982)
+
+A menu is opened for one body (none, for a first character) and notes it
+(`ndb.charcreate_old_character`). Nothing closes a menu when its connection
+drops, and the website is a second door. So an account can go through a
+whole life behind an open menu: a sleeve picked on the website, and that
+sleeve archived in turn (it dies with nobody in it, or is shelved) before
+the player types anything in the game.
+
+Every archive names itself on the owning account (`archive_character` sets
+`last_character`). So before it acts the menu asks whether that pointer
+names an archived sleeve other than its own
+(`_owed_since_the_menu_opened`; it only reads). When it does, the menu
+becomes the respawn menu for that sleeve, from the start: new cards, that
+body's flash clone line, and nothing typed so far kept. The flash clone it
+offers and the policy a new sleeve forfeits are then that body's.
+
+- **Reconnecting alone** (`show_menu_again`, called by `at_post_login`):
+  the menu is shown for the later death and no message is given. Owner,
+  2026-12-26, shown a player whose sleeve dies while they are connected,
+  whose connection drops before they choose, who picks a new sleeve on the
+  website, and whose new sleeve dies before they come back and reconnect,
+  with the recommendation that when the open menu belongs to an earlier
+  death it is closed and a fresh one opened for the body that just died:
+  "You may."
+- **A window left sitting** (the connection never dropped, so the old
+  screen is still up): the choice typed from it is not taken. The player
+  reads "Your sleeve records changed while this menu was open. These are
+  your choices now." and is shown the choice for the later death. Asked at
+  the pick, again at the decant and at the clone, and at the last step of
+  the first-character menu. Not put to the owner, neither the case nor
+  the line.
+- **A first-character menu** left open while a first character made on the
+  website lived and was archived becomes the respawn menu in the same two
+  ways. Not put to the owner.
+- **Not a later death:** a pointer that is empty, or names a sleeve that is
+  not archived. The menu carries on as it was opened and the pointer is
+  left alone.
+
+The menu object is the same one throughout. Starting a new menu closes the
+open one, and the `cmd_on_exit` callback then disconnects the connection
+that was using it (Abandonment, §2). To the player it is a fresh menu.
 
 ## 2 · Finalize ordering — move BEFORE puppet
 

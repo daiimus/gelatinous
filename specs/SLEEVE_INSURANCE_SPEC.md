@@ -320,7 +320,10 @@ dying one, and its message says a shelve is not a death.
 
 **A fresh character after a death.** Both template finalizers (telnet and
 web) call `forfeit_policy(dead_body)`, buyer-scoped (Q5; a standing record
-is forfeited too).
+is forfeited too). The dead body is the one the account's respawn is owed
+for when the sleeve is made. A telnet menu that was opened for an earlier
+death turns to the later one first (#3982;
+`NEW_PLAYER_EXPERIENCE_SPEC.md`, A menu left open across a later death).
 
 **Players learn before it matters**, since every existing player character
 starts uninsured and an uninsured death is permanent:

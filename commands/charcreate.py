@@ -848,20 +848,105 @@ def already_decanted(caller, raw_string, **kwargs):
     return None
 
 
+#: Said when a choice typed in a menu was made from a screen about an
+#: earlier body than the one the respawn is owed for now (#3982).
+MSG_CHOICES_UPDATED = (
+    "|yYour sleeve records changed while this menu was open. "
+    "These are your choices now.|n")
+
+
+def _menu_is_for(account, is_respawn, old_character):
+    """
+    Note on the account what its menu is for: a first character, or a
+    respawn from *old_character*. Nothing typed or rolled so far is kept.
+    """
+    account.ndb.charcreate_is_respawn = is_respawn
+    account.ndb.charcreate_old_character = old_character
+    account.ndb.charcreate_data = {}
+
+
+def _owed_since_the_menu_opened(caller):
+    """
+    The sleeve this account's respawn is owed for now, when it is not the
+    one the open menu was opened for. None while the menu is current.
+
+    A menu is opened for one body (none, for a first character) and notes
+    it in `ndb.charcreate_old_character`. Nothing closes a menu when its
+    connection drops, and the website is a second door, so an account can
+    go through a whole life behind an open menu: a sleeve picked on the
+    website, and that sleeve archived in turn (#3982). Every archive names
+    itself on the owning account (`archive_character` sets
+    `last_character`), so a pointer that names an archived sleeve other
+    than the menu's own is a later death than the one the menu knows.
+
+    Only reads (`respawn_owed`). A pointer that names nothing archived is
+    no later death: the menu carries on as it was opened, and the pointer
+    is left for a login to repair.
+    """
+    if not caller.respawn_owed():
+        return None
+    owed = caller.db.last_character
+    if owed == caller.ndb.charcreate_old_character:
+        return None
+    return owed
+
+
+def _reopened_for_a_later_death(caller):
+    """
+    Make an open menu the respawn menu for the death that is owed now.
+    Returns whether it had to: False means the menu was current and
+    nothing was changed.
+
+    The menu object stays. Starting a new one would close this one, and
+    closing a menu on an account with no living sleeve disconnects the
+    connection that was using it (`_charcreate_exit_callback`). The caller
+    shows `respawn_welcome` next.
+    """
+    owed = _owed_since_the_menu_opened(caller)
+    if owed is None:
+        return False
+    _menu_is_for(caller, True, owed)
+    return True
+
+
+def _choice_was_for_an_earlier_death(caller):
+    """
+    The same, asked when the player has just typed a choice: they are told
+    why the screen they chose from no longer stands.
+    """
+    if not _reopened_for_a_later_death(caller):
+        return False
+    caller.msg(MSG_CHOICES_UPDATED)
+    return True
+
+
+def show_menu_again(account, menu):
+    """
+    Show an open character menu to the connection it has just been pointed
+    at: a player who reconnects alone (`Account.at_post_login`, #3980).
+
+    At the step where they left off; or, when a later death has been
+    recorded than the one the menu was opened for, from the start of the
+    respawn menu for that death (#3982).
+    """
+    if _reopened_for_a_later_death(account):
+        menu.goto("respawn_welcome", "")
+    else:
+        menu.display_nodetext()
+
+
 def start_character_creation(account, is_respawn=False, old_character=None):
     """
     Start the character creation process.
-    
+
     Args:
         account: Account object
         is_respawn (bool): True if respawning after death, False if first character
         old_character: If respawn, the dead character object
     """
     # Store context in account NDB for menu access
-    account.ndb.charcreate_is_respawn = is_respawn
-    account.ndb.charcreate_old_character = old_character
-    account.ndb.charcreate_data = {}
-    
+    _menu_is_for(account, is_respawn, old_character)
+
     # Start appropriate menu
     if is_respawn:
         # Respawn menu: show templates + flash clone option
@@ -901,12 +986,18 @@ def _respawn_process_choice(caller, raw_string, **kwargs):
     again on a stray keypress (#3932).
     """
     choice = raw_string.strip()
-    old_char = caller.ndb.charcreate_old_character
 
     # The respawn was finished through another door while this menu sat
     # open: nothing here can be chosen any more.
     if _has_its_sleeve_already(caller):
         return "already_decanted"
+
+    # A later death than the one on the screen they chose from: the
+    # choice is not taken, and the choice for that death is shown.
+    if _choice_was_for_an_earlier_death(caller):
+        return "respawn_welcome"
+
+    old_char = caller.ndb.charcreate_old_character
 
     if choice == "1":
         return "respawn_confirm_template", {"template_idx": 0}
@@ -1072,6 +1163,12 @@ def respawn_finalize_template(caller, raw_string, **kwargs):
     if _has_its_sleeve_already(caller):
         return already_decanted(caller, "")
 
+    # A later death was recorded while the confirmation sat on screen:
+    # no sleeve is made from a card rolled for the earlier one, and the
+    # policy settled below would have been the earlier body's.
+    if _choice_was_for_an_earlier_death(caller):
+        return respawn_welcome(caller, "")
+
     # Nobody is connected to wake in the sleeve, so none is made. A node
     # with no options closes the menu; the next login starts it again.
     # With two connections on the account, the one that answered the menu
@@ -1176,6 +1273,11 @@ def respawn_flash_clone(caller, raw_string, **kwargs):
 
     if _has_its_sleeve_already(caller):
         return already_decanted(caller, "")
+
+    # A later death than the body about to be cloned: that one is not
+    # cloned, and the choice for the later death is shown.
+    if _choice_was_for_an_earlier_death(caller):
+        return respawn_welcome(caller, "")
 
     # Nobody is connected to wake in the clone, so none is made. A node
     # with no options closes the menu; the next login starts it again.
@@ -1867,6 +1969,11 @@ def first_char_finalize(caller, raw_string, **kwargs):
     # while this menu sat open.
     if _has_its_sleeve_already(caller):
         return already_decanted(caller, "")
+
+    # A first character was made through another door and has since been
+    # archived: the account is owed a respawn, not a first character.
+    if _choice_was_for_an_earlier_death(caller):
+        return respawn_welcome(caller, "")
 
     # Get spawn location
     start_location = get_start_location()

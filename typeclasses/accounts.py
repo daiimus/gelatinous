@@ -354,10 +354,17 @@ class Account(DefaultAccount):
             # session and shown again, at the step they left off. (A menu
             # with nothing to show, one whose first step failed, is left
             # to the notice below: something is better than silence.)
+            #
+            # The menu may also be older than the account's last death
+            # (#3982): the player picked a sleeve on the website while it
+            # sat open, and that sleeve has been archived since. Then it
+            # is shown from the start, as the respawn menu for that death
+            # (`show_menu_again`).
             others = [s for s in self.sessions.all() if s is not session]
             if session is not None and not others and menu.nodetext:
+                from commands.charcreate import show_menu_again
                 menu._session = session
-                menu.display_nodetext()
+                show_menu_again(self, menu)
                 return
             self.msg(
                 "|yYou're already decanting a sleeve in another "
