@@ -189,29 +189,35 @@ The respawn pick and the steps that decant (`respawn_finalize_template`,
 the website runs on its own thread, and a sleeve can be made between a
 line typed and the step it leads to.
 
-If the closing step does not close the menu (EvMenu reports some faults in
-a step and carries on), the menu was not ended: the login goes on as
-usual, and a line typed is passed on to the step on show.
+If the closing step fails with a `KeyError`, which EvMenu reports before
+carrying on with the menu still open, the menu was not ended: the login
+goes on as usual, and a line typed is passed on to the step on show. Any
+other error in the closing step is raised, as it is from any step.
 
-Not covered, all of it so before this rule at the respawn pick, at the
-steps that decant, or at a login, and now so at every line typed:
+Not covered, both of them so before this rule at the respawn pick, at the
+steps that decant, and at a login, and now so at every line typed:
 
 - **The website half-way through making the sleeve.** It runs on its own
   thread, and the sleeve is on the account before the page has finished
   with it (`create_character_from_template`; `form_valid` for a first
   character). A line typed into the menu, or a lone login with the menu
-  attached, in that moment wakes the player in the sleeve early. For a
-  respawn the pointer is cleared before the page reads it, so the dead
-  body's policy record is not forfeited. A first character is then taken
-  off the grid with the player in it, until they reconnect. It takes the
-  player's own submit on the page and their own line in the game within
-  the same few milliseconds.
+  attached, in that moment wakes the player in the sleeve early, and the
+  page then takes the sleeve off the grid with the player in it, until
+  they reconnect. It takes the player's own submit on the page and their
+  own line or login in the game inside the moment the page needs to
+  finish: about ten milliseconds on a test database, not measured on the
+  live one. The dead body's policy record is forfeited all the same: the
+  page reads which body died before it makes the sleeve
+  (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting).
 - **A sleeve that is dying** counts as living until its death completes.
   With one connection at the menu and another in the sleeve when it is
   killed, a line typed at the menu in that window wakes that connection
-  in the dying body; the death then archives the body and opens the
-  respawn menu. The website answers the same state with its own line
-  (`MSG_SLEEVE_DYING`), so the two doors differ here.
+  in the dying body. When the death completes, the account's first
+  connection is taken out of the body and given the respawn menu, and
+  `archive_character` disconnects any connection still in it ("Sleeve has
+  been archived. Please reconnect to continue."). The website answers a
+  dying sleeve with its own line (`MSG_SLEEVE_DYING`), so the two doors
+  differ here.
 
 ### A menu left open while a later sleeve is archived (#3982)
 
@@ -290,10 +296,10 @@ this order: `last_character`, the flag that marks the sleeve archived,
   menu, or a lone login with the menu still attached, is answered by
   `already_decanted`, which clears the pointer too and wakes the player
   in the sleeve that is being shelved (staff with several living sleeves
-  are shown the list). Once the shelve completes, the account reads as
-  owed nothing until its next login in the game restores the pointer
-  from its archived sleeves; until then the website offers it the
-  first-character form.
+  are shown the list). An account that the shelve then leaves with no
+  living sleeve has an empty pointer until its next login in the game,
+  which restores it from the archived sleeves (`at_post_login`); until
+  then the website offers it the first-character form.
 - Between the second and the third the sleeve is owed for but has no date
   yet. A reconnect then shows the menu as it stood. A line typed then is
   acted on as the menu stood, and if it is the line that decants (`y` at

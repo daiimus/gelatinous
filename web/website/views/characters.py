@@ -295,12 +295,16 @@ class CharacterCreateView(EvenniaCharacterCreateView):
                 template = templates[template_idx]
                 # Use the template's pre-assigned sex (not user selection)
                 template_sex = template.get('sex', 'ambiguous')
+                # Which body died is read BEFORE the sleeve is made
+                # (#3986). Once the sleeve is on the account, a telnet
+                # menu left open ends itself and clears the pointer
+                # (`already_decanted`), on the game's thread, while this
+                # page is still finishing.
+                old_character = account.db.last_character
                 character = create_character_from_template(account, template, template_sex)
 
                 # A fresh start after an insured death spends the policy
-                # (#3667, Q5): the dead body's own record goes. Read before
-                # last_character is cleared below.
-                old_character = account.db.last_character
+                # (#3667, Q5): the dead body's own record goes.
                 if old_character:
                     forfeit_policy(old_character)
                 
