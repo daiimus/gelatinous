@@ -145,10 +145,10 @@ own it is answered by the second case and woken in that sleeve.
 
 ### A menu left open while the sleeve is made elsewhere (#3986)
 
-A character menu is for an account with no living sleeve. The website can
-make that sleeve while the menu sits open: in a window left sitting, or on
-an account whose connection dropped (nothing closes a menu then). From that
-moment no step of the menu has anything left to ask
+A login opens a character menu only for an account with no living sleeve.
+The website can make that sleeve while the menu sits open: in a window left
+sitting, or on an account whose connection dropped (nothing closes a menu
+then). From that moment no step of the menu has anything left to ask
 (`_has_its_sleeve_already`, above), and the menu is ended by
 `already_decanted` whichever step is on show
 (`ended_because_the_sleeve_exists`).
@@ -175,7 +175,10 @@ It is asked in two places:
 With another connection on the account at the login, the menu is left
 alone (it may be in use there) and the login goes on as usual. The first
 line typed into the menu from either connection ends it. A connection that
-is already in the sleeve is not woken a second time.
+is already in the sleeve is not woken a second time; when the line comes
+from that one, the connection left at the menu stays out of character, as
+the other connection does after any decant (§2). Both read the line, which
+goes to the account.
 
 Not touched: a staff account that is owed a respawn while it holds another
 living sleeve still has a decant to make, so its menu stays open, at a
@@ -185,6 +188,30 @@ The respawn pick and the steps that decant (`respawn_finalize_template`,
 `respawn_flash_clone`, `first_char_finalize`) still ask for themselves:
 the website runs on its own thread, and a sleeve can be made between a
 line typed and the step it leads to.
+
+If the closing step does not close the menu (EvMenu reports some faults in
+a step and carries on), the menu was not ended: the login goes on as
+usual, and a line typed is passed on to the step on show.
+
+Not covered, all of it so before this rule at the respawn pick, at the
+steps that decant, or at a login, and now so at every line typed:
+
+- **The website half-way through making the sleeve.** It runs on its own
+  thread, and the sleeve is on the account before the page has finished
+  with it (`create_character_from_template`; `form_valid` for a first
+  character). A line typed into the menu, or a lone login with the menu
+  attached, in that moment wakes the player in the sleeve early. For a
+  respawn the pointer is cleared before the page reads it, so the dead
+  body's policy record is not forfeited. A first character is then taken
+  off the grid with the player in it, until they reconnect. It takes the
+  player's own submit on the page and their own line in the game within
+  the same few milliseconds.
+- **A sleeve that is dying** counts as living until its death completes.
+  With one connection at the menu and another in the sleeve when it is
+  killed, a line typed at the menu in that window wakes that connection
+  in the dying body; the death then archives the body and opens the
+  respawn menu. The website answers the same state with its own line
+  (`MSG_SLEEVE_DYING`), so the two doors differ here.
 
 ### A menu left open while a later sleeve is archived (#3982)
 
@@ -260,9 +287,13 @@ this order: `last_character`, the flag that marks the sleeve archived,
   load of the Decant Sleeve page then clears the pointer
   (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting and Edge cases,
   4), and the menu carries on as it was opened. A line typed into the
-  menu is answered by `already_decanted`, which clears the pointer too
-  and wakes the player in the sleeve that is being shelved (staff with
-  several living sleeves are shown the list).
+  menu, or a lone login with the menu still attached, is answered by
+  `already_decanted`, which clears the pointer too and wakes the player
+  in the sleeve that is being shelved (staff with several living sleeves
+  are shown the list). Once the shelve completes, the account reads as
+  owed nothing until its next login in the game restores the pointer
+  from its archived sleeves; until then the website offers it the
+  first-character form.
 - Between the second and the third the sleeve is owed for but has no date
   yet. A reconnect then shows the menu as it stood. A line typed then is
   acted on as the menu stood, and if it is the line that decants (`y` at

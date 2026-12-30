@@ -879,14 +879,14 @@ def ended_because_the_sleeve_exists(menu: Any, arriving: Any = None) -> bool:
     """
     End an open character menu for an account that already has its living
     sleeve and no decant left to make (`_has_its_sleeve_already`). Returns
-    False, having changed nothing, for any other account and for a menu
-    that is not the character menu.
+    whether the menu was ended. False, having changed nothing, for any
+    other account and for a menu that is not the character menu.
 
-    The menu is opened for an account with no living sleeve, and the
-    website can make that sleeve while the menu sits open. From then on
-    no step of it has anything left to ask, whichever step is on show, so
-    it goes to `already_decanted`: the account is told, the menu closes,
-    and they are woken in the sleeve (#3986).
+    A login opens the menu only for an account with no living sleeve, and
+    the website can make that sleeve while the menu sits open. From then
+    on no step of it has anything left to ask, whichever step is on show,
+    so it goes to `already_decanted`: the account is told, the menu
+    closes, and they are woken in the sleeve (#3986).
 
     Asked in two places:
 
@@ -910,7 +910,10 @@ def ended_because_the_sleeve_exists(menu: Any, arriving: Any = None) -> bool:
     if arriving is not None:
         menu._session = arriving
     menu.goto("already_decanted", "")
-    return True
+    # EvMenu reports some faults in a step and carries on with the menu
+    # still open. Then it was not ended, and the caller goes on as it
+    # would have without this: the login puppets, the line is passed on.
+    return menu.caller.ndb._evmenu is not menu
 
 
 #: Said when a line typed in a menu was chosen from a screen about an

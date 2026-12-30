@@ -27,7 +27,11 @@ What is pinned here:
   login, before anything is typed, and the player is woken once. Not put
   to the owner.
 * **With another connection on the account** the menu is left alone at
-  the login and ended by the first line typed into it.
+  the login and ended by the first line typed into it. Another window
+  from the same address is another connection.
+* **A closing step that does not close the menu** (EvMenu reports some
+  faults in a step and carries on) did not end it: the login goes on as
+  usual and a line typed is passed on.
 * **A connection that is already in the sleeve** is not woken again
   (Evennia answers that with "You are already puppeting this object.").
 * **What is left alone**: a staff account that still has a decant to make,
@@ -85,6 +89,7 @@ class _Tab:
     def __init__(self):
         self.protocol_flags = {}
         self.data_out = Mock()
+        self.msg = Mock()               # the login's `logged_in` message
         self.sessionhandler = Mock()
 
     def __eq__(self, other):
@@ -133,14 +138,17 @@ class _Stage(EvenniaTest):
 
     # -- who is connected --------------------------------------------
 
-    def connect(self):
-        session = Mock()
-        session.protocol_flags = {}          # the menu reads the screen width
+    def connect(self, tab=False):
+        if tab:
+            session = _Tab()
+        else:
+            session = Mock()
+            session.protocol_flags = {}      # the menu reads the screen width
         self.connected.append(session)
         return session
 
-    def log_in(self):
-        session = self.connect()
+    def log_in(self, tab=False):
+        session = self.connect(tab=tab)
         self.player.at_post_login(session=session)
         return session
 
@@ -171,8 +179,8 @@ class _Stage(EvenniaTest):
 
     # -- the menus ---------------------------------------------------
 
-    def opens_the_first_character_menu(self):
-        session = self.log_in()
+    def opens_the_first_character_menu(self, tab=False):
+        session = self.log_in(tab=tab)
         self.menu = self.player.ndb._evmenu
         self.assertIsInstance(self.menu, charcreate.CharCreateEvMenu)
         self.assertTrue(self.shown(session, WELCOME), self.texts_sent_to(session))
@@ -283,6 +291,21 @@ class ALineTypedIntoTheFirstCharacterMenu(_Stage):
                         "a second body was made")
                 finally:
                     self.back_to_no_sleeve(body)
+
+    def test_a_closing_step_that_does_not_close_the_menu_passes_the_line_on(self):
+        here = self.opens_the_first_character_menu()
+        self.types(here, "")
+        self.made_on_the_website()
+
+        def broken(caller, raw_string, **kwargs):
+            raise KeyError("boom")
+
+        with patch.dict(self.menu._menutree, {"already_decanted": broken}):
+            self.types(here, "Vera")
+
+        self.assertIs(self.player.ndb._evmenu, self.menu)
+        self.assertIn(LAST_NAME, self.last_screen(here), "the line was dropped")
+        self.puppet.assert_not_called()
 
     def back_to_no_sleeve(self, body):
         """Each step starts from an account with no sleeve and no menu,
@@ -443,6 +466,25 @@ class LoggingInAlone(_Stage):
         self.assertFalse(self.shown(back, ALREADY))
         self.puppet.assert_called_once_with(back, body)        # the usual login
 
+    def test_a_closing_step_that_does_not_close_the_menu_leaves_the_usual_login(self):
+        # EvMenu turns a KeyError inside a step into a fault it reports
+        # and carries on from, with the menu still open.
+        gone = self.opens_the_first_character_menu()
+        self.types(gone, "")
+        self.drop(gone)
+        body = self.made_on_the_website()
+
+        def broken(caller, raw_string, **kwargs):
+            raise KeyError("boom")
+
+        with patch.dict(self.menu._menutree, {"already_decanted": broken}):
+            back = self.log_in()
+
+        self.assertIs(self.player.ndb._evmenu, self.menu,
+                      "harness: the closing step was meant to fail")
+        self.assertFalse(self.shown(back, ALREADY))
+        self.puppet.assert_called_once_with(back, body)        # the usual login
+
 
 class LoggingInBesideAnotherConnection(_Stage):
 
@@ -457,6 +499,23 @@ class LoggingInBesideAnotherConnection(_Stage):
         self.assertFalse(self.shown(second, ALREADY))
         self.assertFalse(self.shown(here, ALREADY))
         self.puppet.assert_called_once_with(second, body)      # the usual login
+
+    def test_another_window_from_the_same_address_is_another_connection(self):
+        # Evennia's sessions compare equal by address. Asked with `!=`,
+        # the second window would read as alone and end a menu that the
+        # first is still using.
+        here = self.opens_the_first_character_menu(tab=True)
+        self.types(here, "")
+        body = self.made_on_the_website()
+
+        second = self.log_in(tab=True)
+
+        self.assertEqual(here, second, "harness: the two must compare equal")
+        self.assertIs(self.player.ndb._evmenu, self.menu, "the menu was ended")
+        self.assertIsNot(self.menu._session, second)
+        self.assertEqual(self.puppet.call_count, 1)             # the usual login
+        self.assertIs(self.puppet.call_args.args[0], second)
+        self.assertIs(self.puppet.call_args.args[1], body)
 
     def test_a_line_from_the_connection_at_the_menu_wakes_it_there(self):
         here = self.opens_the_first_character_menu()

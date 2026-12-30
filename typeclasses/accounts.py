@@ -381,11 +381,14 @@ class Account(DefaultAccount):
         # and logs in again. The branches below would put them in the
         # sleeve with the menu still attached to the account, where it
         # takes every line they type that is not an exit. With nobody
-        # else connected the menu is ended here, before anything is
-        # typed: it says a sleeve has already been decanted and wakes
-        # them in it (or shows the list, with several living sleeves),
-        # which is what the login is for. With another connection on the
-        # account the menu is left to the first line typed into it.
+        # else connected, a character menu that has nothing left to ask
+        # (`ended_because_the_sleeve_exists`) is ended here, before
+        # anything is typed: it says a sleeve has already been decanted
+        # and wakes them in it (or shows the list, with several living
+        # sleeves), which is what the login is for. With another
+        # connection on the account the menu is left to the first line
+        # typed into it. Connections are told apart by identity: two
+        # windows from one address compare equal.
         if active_chars and menu:
             others = [s for s in self.sessions.all() if s is not session]
             if session is not None and not others:
