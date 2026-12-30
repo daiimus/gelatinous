@@ -86,13 +86,20 @@ class CharCreateEvMenu(EvMenu):
     def parse_input(self, raw_string: str) -> None:
         """
         Everything typed into the menu comes through here. Before a line
-        is acted on, the menu is made current (#3982).
+        is acted on, the menu is made current.
+
+        If the account already has its living sleeve (it was made on the
+        website while this menu sat open), no step has anything left to
+        ask. The line is not taken: the menu says so, closes, and wakes
+        them in the sleeve (#3986).
 
         If a sleeve of this account was archived after the menu opened,
         the line was chosen from a screen about an earlier body. It is
         not taken. Every connection on the account is told so and shown
-        the respawn choice for the sleeve now on record.
+        the respawn choice for the sleeve now on record (#3982).
         """
+        if ended_because_the_sleeve_exists(self):
+            return
         if _turned_to_the_latest_archive(self, tell=True):
             return
         super().parse_input(raw_string)
@@ -853,7 +860,12 @@ def already_decanted(caller, raw_string, **kwargs):
     char = sleeves[0]
     caller.msg(f"|yA sleeve has already been decanted for you: |c{char.key}|y. "
                f"Transferring consciousness.|n")
-    if session is not None:
+    # A connection that is already in the sleeve is not woken again:
+    # Evennia answers that with "You are already puppeting this object."
+    # (#3986). It got there by logging in, beside another connection that
+    # kept the menu open. By identity: sessions compare equal by address.
+    already_in_it = any(s is session for s in char.sessions.all())
+    if session is not None and not already_in_it:
         try:
             caller.puppet_object(session, char)
         except Exception as e:  # noqa: BLE001 — they keep the sleeve either way
@@ -861,6 +873,44 @@ def already_decanted(caller, raw_string, **kwargs):
             from world.combat.debug import get_splattercast
             get_splattercast().msg(f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
     return None
+
+
+def ended_because_the_sleeve_exists(menu: Any, arriving: Any = None) -> bool:
+    """
+    End an open character menu for an account that already has its living
+    sleeve and no decant left to make (`_has_its_sleeve_already`). Returns
+    False, having changed nothing, for any other account and for a menu
+    that is not the character menu.
+
+    The menu is opened for an account with no living sleeve, and the
+    website can make that sleeve while the menu sits open. From then on
+    no step of it has anything left to ask, whichever step is on show, so
+    it goes to `already_decanted`: the account is told, the menu closes,
+    and they are woken in the sleeve (#3986).
+
+    Asked in two places:
+
+    - a line typed (`CharCreateEvMenu.parse_input`). The line is not taken
+      as an answer to the step on show. The menu already notes who typed,
+      and that connection is the one woken.
+    - a player who logs in alone with the menu still attached to the
+      account (`Account.at_post_login`): nothing closes a menu when its
+      connection drops. *arriving* is their connection; the menu is
+      pointed at it, as `at_post_login` does before `show_menu_again`.
+      Ended there, nothing they type is lost to it.
+
+    The steps that decant ask `_has_its_sleeve_already` again for
+    themselves: the website runs on its own thread, and a sleeve can be
+    made between a line typed and the step it leads to.
+    """
+    if not isinstance(menu, CharCreateEvMenu):
+        return False
+    if not _has_its_sleeve_already(menu.caller):
+        return False
+    if arriving is not None:
+        menu._session = arriving
+    menu.goto("already_decanted", "")
+    return True
 
 
 #: Said when a line typed in a menu was chosen from a screen about an
@@ -900,8 +950,8 @@ def _archived_since_the_menu_opened(caller: Any) -> Optional[Any]:
     names a sleeve that is not archived, and for a sleeve archived before
     the menu opened: the menu carries on as it was opened. None too for
     an account that already has its living sleeve and no decant left to
-    make (`_has_its_sleeve_already`): the steps of the menu that ask that
-    answer it, as they did.
+    make (`_has_its_sleeve_already`): `ended_because_the_sleeve_exists`
+    answers that, and is asked first.
 
     The two times are the wall clock's. A sleeve archived in the same
     instant the menu opened counts as archived since. One with no date

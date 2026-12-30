@@ -34,6 +34,11 @@ system-to-player messaging should follow these rules.
      archived").
    - Exactly one live sleeve → auto-puppet.
    - Two or more → the sleeve picker, scoped to the live ones (#2614).
+   - A live sleeve with a character menu still attached that has nothing
+     left to ask, and nobody else connected on the account → the menu is
+     ended first: it says a sleeve has already been decanted and wakes
+     them in it, or shows the list when there are several (#3986; see "A
+     menu left open while the sleeve is made elsewhere").
 
    It also re-sends the non-puppeting preamble Evennia's default owns:
    saved protocol flags, the `logged_in` OOB message, and the
@@ -114,9 +119,10 @@ when it does not simply succeed:
   menu says so, closes, and wakes the player in it. Owner, 2026-11-29,
   asked about a player who dies, picks a new body on the website, then
   picks one in the telnet menu that is still open, with this as the
-  recommendation: "Agreed." The respawn menu checks at the pick and again
-  at the decant. The first-character menu does the same at its last step;
-  that case was not put to the owner.
+  recommendation: "Agreed." It is asked of every line typed into either
+  menu, and at a lone login, before the step on show is reached (#3986;
+  see "A menu left open while the sleeve is made elsewhere"). The respawn
+  pick and the steps that decant ask it again for themselves.
   What is checked (`_has_its_sleeve_already`): the account has a living
   sleeve, and either is owed no respawn (`Account.respawn_owed()`) or has
   no free slot. The website asks the same before it acts on a card
@@ -137,6 +143,49 @@ when that body belongs to another account, is owed nothing itself (the
 respawn is recorded on the owning account). If it has a living sleeve of its
 own it is answered by the second case and woken in that sleeve.
 
+### A menu left open while the sleeve is made elsewhere (#3986)
+
+A character menu is for an account with no living sleeve. The website can
+make that sleeve while the menu sits open: in a window left sitting, or on
+an account whose connection dropped (nothing closes a menu then). From that
+moment no step of the menu has anything left to ask
+(`_has_its_sleeve_already`, above), and the menu is ended by
+`already_decanted` whichever step is on show
+(`ended_because_the_sleeve_exists`).
+
+Owner, 2026-12-30, shown a player who leaves the character menu open,
+makes their sleeve on the website, then logs back in, with the
+recommendation that the menu notices on the first line typed, says the
+existing "A sleeve has already been decanted for you" line, and closes:
+"Verify the issue and then fix if necessary."
+
+It is asked in two places:
+
+- **A line typed** (`CharCreateEvMenu.parse_input`, which all input to the
+  menu passes through). The line is not taken as an answer to the step on
+  show: no name is kept and no card is picked. The connection that typed
+  is woken in the sleeve.
+- **Logging in alone** (`Account.at_post_login`). With the menu still
+  attached, the login would put the player in the sleeve while the menu
+  went on taking every line they typed that was not an exit. The menu is
+  ended at the login, before anything is typed, with the same line; with
+  several living sleeves the list is shown and nobody is woken. Not put to
+  the owner: he was shown the first line typed, and this is earlier.
+
+With another connection on the account at the login, the menu is left
+alone (it may be in use there) and the login goes on as usual. The first
+line typed into the menu from either connection ends it. A connection that
+is already in the sleeve is not woken a second time.
+
+Not touched: a staff account that is owed a respawn while it holds another
+living sleeve still has a decant to make, so its menu stays open, at a
+line typed and at a login alike.
+
+The respawn pick and the steps that decant (`respawn_finalize_template`,
+`respawn_flash_clone`, `first_char_finalize`) still ask for themselves:
+the website runs on its own thread, and a sleeve can be made between a
+line typed and the step it leads to.
+
 ### A menu left open while a later sleeve is archived (#3982)
 
 A menu is opened for one body (none, for a first character) and notes it,
@@ -155,8 +204,8 @@ own and was archived after the menu opened
 (`_archived_since_the_menu_opened`; it never changes the pointer). An
 account that
 already has its living sleeve and no decant left to make is left out of
-this: `_has_its_sleeve_already` answers it at the menu's own steps, as
-before.
+this: its menu is ended (see "A menu left open while the sleeve is made
+elsewhere", which is asked first).
 
 A menu that is behind becomes the respawn menu for that sleeve, from the
 start: new cards, that body's flash clone line or its refusal, and nothing
@@ -210,11 +259,10 @@ this order: `last_character`, the flag that marks the sleeve archived,
 - Between the first and the second the sleeve still reads as living. A
   load of the Decant Sleeve page then clears the pointer
   (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting and Edge cases,
-  4), and the menu carries on as it was opened. A pick in the respawn
+  4), and the menu carries on as it was opened. A line typed into the
   menu is answered by `already_decanted`, which clears the pointer too
   and wakes the player in the sleeve that is being shelved (staff with
-  several living sleeves are shown the list). Both were so before this
-  rule.
+  several living sleeves are shown the list).
 - Between the second and the third the sleeve is owed for but has no date
   yet. A reconnect then shows the menu as it stood. A line typed then is
   acted on as the menu stood, and if it is the line that decants (`y` at
