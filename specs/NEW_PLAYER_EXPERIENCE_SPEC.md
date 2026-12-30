@@ -191,8 +191,10 @@ line typed and the step it leads to.
 
 If the closing step fails with a `KeyError`, which EvMenu reports before
 carrying on with the menu still open, the menu was not ended: the login
-goes on as usual, and a line typed is passed on to the step on show. Any
+goes on as usual, and a line typed is passed on to the step on show,
+which may find the menu's notes already cleared by the closing step. Any
 other error in the closing step is raised, as it is from any step.
+Nothing in the closing step is known to raise either.
 
 Not covered, both of them so before this rule at the respawn pick, at the
 steps that decant, and at a login, and now so at every line typed:
@@ -206,9 +208,14 @@ steps that decant, and at a login, and now so at every line typed:
   they reconnect. It takes the player's own submit on the page and their
   own line or login in the game inside the moment the page needs to
   finish: about ten milliseconds on a test database, not measured on the
-  live one. The dead body's policy record is forfeited all the same: the
-  page reads which body died before it makes the sleeve
-  (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting).
+  live one. When the page is making a template sleeve for a respawn, the
+  dead body's policy record is forfeited all the same: the page reads
+  which body died before it makes the sleeve
+  (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting). If the page's
+  build then fails, the sleeve the player was woken in is removed
+  (`_discard_unfinished_sleeve`) with the pointer already cleared, and
+  the account is left as in the half-archived note below: the
+  first-character form on the website until its next login in the game.
 - **A sleeve that is dying** counts as living until its death completes.
   With one connection at the menu and another in the sleeve when it is
   killed, a line typed at the menu in that window wakes that connection

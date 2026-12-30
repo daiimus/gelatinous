@@ -296,10 +296,11 @@ class CharacterCreateView(EvenniaCharacterCreateView):
                 # Use the template's pre-assigned sex (not user selection)
                 template_sex = template.get('sex', 'ambiguous')
                 # Which body died is read BEFORE the sleeve is made
-                # (#3986). Once the sleeve is on the account, a telnet
-                # menu left open ends itself and clears the pointer
-                # (`already_decanted`), on the game's thread, while this
-                # page is still finishing.
+                # (#3986). Once the sleeve is on the account, a line
+                # typed into a telnet menu left open, or a login, ends
+                # that menu and clears the pointer (`already_decanted`),
+                # on the game's thread, while this page is still
+                # finishing.
                 old_character = account.db.last_character
                 character = create_character_from_template(account, template, template_sex)
 

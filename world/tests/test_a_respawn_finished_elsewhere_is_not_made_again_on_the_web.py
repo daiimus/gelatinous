@@ -223,9 +223,10 @@ class ARespawnStillOwedIsStillMade(_Page):
         self.assertIsNone(policy_for(old.sleeve_uid))
 
     def test_a_pointer_cleared_while_the_page_makes_the_sleeve_still_forfeits(self):
-        # A telnet menu left open ends itself once the sleeve is on the
-        # account and clears the pointer (#3986), on the game's thread,
-        # before this page has finished.
+        # Once the sleeve is on the account, a line typed into a telnet
+        # menu left open, or a login, ends that menu and clears the
+        # pointer (#3986), on the game's thread, before this page has
+        # finished. Stood in for here by the clear itself.
         old = self.dead_body_for(self.account2, insured=True)
         client = self.page_left_open(self.account2)
         make = charcreate.create_character_from_template
