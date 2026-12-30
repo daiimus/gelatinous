@@ -222,6 +222,29 @@ class ARespawnStillOwedIsStillMade(_Page):
         self.submit(client, 'template_0')
         self.assertIsNone(policy_for(old.sleeve_uid))
 
+    def test_a_pointer_cleared_while_the_page_makes_the_sleeve_still_forfeits(self):
+        # Once the sleeve is on the account, a line typed into a telnet
+        # menu left open, or a login, ends that menu and clears the
+        # pointer (#3986), on the game's thread, before this page has
+        # finished. Stood in for here by the clear itself.
+        old = self.dead_body_for(self.account2, insured=True)
+        client = self.page_left_open(self.account2)
+        make = charcreate.create_character_from_template
+
+        def made_and_then_the_menu_ends(account, template, sex="ambiguous"):
+            char = make(account, template, sex)
+            account.db.last_character = None
+            return char
+
+        with mock.patch("commands.charcreate.create_character_from_template",
+                        side_effect=made_and_then_the_menu_ends) as made:
+            response = self.submit(client, 'template_0')
+        self.assertEqual(made.call_count, 1, "harness: the sleeve was not made")
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(len(self.living(self.account2)), 1)
+        self.assertIsNone(policy_for(old.sleeve_uid),
+                          "the dead body's record was left on file")
+
     def test_control_with_no_dead_sleeve_and_no_body_a_card_is_still_made(self):
         # The dead sleeve went away while the page sat open (staff deleted
         # it). The player has no body, so the card is taken, as before and

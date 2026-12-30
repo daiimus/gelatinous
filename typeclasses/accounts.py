@@ -374,6 +374,28 @@ class Account(DefaultAccount):
             )
             return
 
+        # A MENU LEFT ATTACHED AFTER THE SLEEVE WAS MADE ELSEWHERE (#3986).
+        #
+        # The same dropped connection, the other way round: the player
+        # left a character menu open, made their sleeve on the website,
+        # and logs in again. The branches below would put them in the
+        # sleeve with the menu still attached to the account, where it
+        # takes every line they type that is not an exit. With nobody
+        # else connected, a character menu that has nothing left to ask
+        # (`ended_because_the_sleeve_exists`) is ended here, before
+        # anything is typed: it says a sleeve has already been decanted
+        # and wakes them in it (or shows the list, with several living
+        # sleeves), which is what the login is for. With another
+        # connection on the account the menu is left to the first line
+        # typed into it. Connections are told apart by identity: two
+        # windows from one address compare equal.
+        if active_chars and menu:
+            others = [s for s in self.sessions.all() if s is not session]
+            if session is not None and not others:
+                from commands.charcreate import ended_because_the_sleeve_exists
+                if ended_because_the_sleeve_exists(menu, arriving=session):
+                    return
+
         # CRITICAL: Only start character creation if there are ZERO active characters
         if not active_chars:
             # No active characters - start character creation
