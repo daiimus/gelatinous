@@ -230,6 +230,47 @@ class Account(DefaultAccount):
         # Count active (non-archived) characters via the tag index
         return len(self.active_sleeves) >= max_slots
 
+    def puppet_object(self, session, obj):
+        """
+        Put *session* in *obj*, unless *obj* is an archived sleeve.
+
+        An archived sleeve is not woken, whichever door asks (#3990). It
+        stays on its account's list of characters, and its puppet lock
+        names that account, so stock `ic <name>` put a player in it: in
+        Limbo, where every archived body is kept and `look` lists them.
+        The ways on from an archived sleeve are the respawn menu and the
+        website. Refused here, under every caller of this method, with
+        the line Evennia gives for a body an account may not enter. Staff
+        are answered like anybody else: a sleeve that is to be woken
+        again is unarchived first (`unarchive_character`).
+
+        A body that is woken is noted as the account's last. Stock
+        Evennia notes that in `ic` and at character creation only, and
+        the game wakes sleeves at login and from the character menu, so
+        after a respawn `ic` with no name still aimed at the body that
+        died.
+        """
+        if obj is not None and getattr(obj, "is_archived", False):
+            self.msg(f"You don't have permission to puppet '{obj.key}'.",
+                     session=session)
+            return
+        super().puppet_object(session, obj)
+        if session is not None and self.get_puppet(session) == obj:
+            self.db._last_puppet = obj
+
+    def at_look(self, target=None, session=None, **kwargs):
+        """
+        The out-of-character screen lists the sleeves an account can wake
+        in, so archived sleeves are left out of it (#3990), as they are
+        from the list a login shows (#2614). Stock `ooc`, and `look` while
+        out of character, hand this the account's whole list.
+        """
+        from evennia.utils.utils import is_iter
+        if target and is_iter(target):
+            target = [body for body in target
+                      if body and not getattr(body, "is_archived", False)]
+        return super().at_look(target=target, session=session, **kwargs)
+
     def respawn_candidate(self):
         """The archived sleeve this account may respawn from, or None.
 
