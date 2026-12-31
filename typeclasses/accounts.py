@@ -136,6 +136,26 @@ class Account(DefaultAccount):
 
     """
 
+    #: The out-of-character screen (stock `ooc`, and `look` while out of
+    #: character): Evennia's own template without the two lines that
+    #: named `charcreate` and `chardelete`, which the account no longer
+    #: has (#3992). Nothing else in it is changed.
+    ooc_appearance_template = """
+--------------------------------------------------------------------
+{header}
+
+{sessions}
+
+  |whelp|n - more commands
+  |wpublic <text>|n - talk on public channel
+  |wic <name>|n - enter the game as character (|wooc|n to get back here)
+  |wic|n - enter the game as latest character controlled.
+
+{characters}
+{footer}
+--------------------------------------------------------------------
+""".strip()
+
     def _sleeves_split(self):
         """Split this account's characters into (active, archived) using the
         ``archived`` tag index (spec §9 step 3) — ONE database query for the
