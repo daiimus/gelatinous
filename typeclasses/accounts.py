@@ -250,6 +250,65 @@ class Account(DefaultAccount):
         # Count active (non-archived) characters via the tag index
         return len(self.active_sleeves) >= max_slots
 
+    def puppet_object(self, session, obj):
+        """
+        Put *session* in *obj*, unless *obj* is an archived sleeve.
+
+        An archived sleeve is not woken, whichever door asks (#3990). It
+        stays on its account's list of characters, and its puppet lock
+        names that account, so stock `ic <name>` put a player in it: in
+        Limbo, where every archived body is kept and `look` lists them.
+        The ways on from an archived sleeve are the respawn menu and the
+        website. Refused here, under every caller of this method, with
+        the line Evennia gives for a body an account may not enter. Staff
+        are answered like anybody else: a sleeve that is to be woken
+        again is unarchived first (`unarchive_character`). The refusal
+        goes to the connection that asked. With no connection or no body
+        named, Evennia raises as it always did.
+
+        A body that is woken is noted as the account's last, which is
+        what `ic` with no name follows. Stock Evennia notes it in `ic`,
+        in `ooc` and at character creation; the game also wakes sleeves
+        at login and from the character menu, which noted nothing, so an
+        account that was out of character without having typed `ooc`
+        could have it naming a body that had since died. Stock `ic`
+        notes whatever body it was asked for, refused or not: after a
+        refused `ic <archived sleeve>`, `ic` with no name asks for that
+        sleeve again and is refused again, until a living sleeve is
+        named.
+        """
+        if (session is not None and obj is not None
+                and getattr(obj, "is_archived", False)):
+            self.msg(f"You don't have permission to puppet '{obj.key}'.",
+                     session=session)
+            return
+        super().puppet_object(session, obj)
+        if session is not None and self.get_puppet(session) == obj:
+            self.db._last_puppet = obj
+
+    def at_look(self, target=None, session=None, **kwargs):
+        """
+        The out-of-character screen lists the sleeves an account can wake
+        in, so archived sleeves are left out of it (#3990), as they are
+        from the list a login shows (#2614). Stock `ooc`, and `look` while
+        out of character, hand this the account's whole list.
+
+        If that leaves nothing, the list is shown as it was handed over.
+        Stock Evennia answers an empty list with "You don't have a
+        character yet. Use charcreate.", which is false of an account
+        whose sleeves are all archived and names a stock command that
+        makes a body without the character menu. An account is in that
+        state only if its living sleeve was shelved on the website while
+        it was out of character; what it should be shown then is not
+        decided.
+        """
+        from evennia.utils.utils import is_iter
+        if target and is_iter(target):
+            living = [body for body in target
+                      if body and not getattr(body, "is_archived", False)]
+            target = living or target
+        return super().at_look(target=target, session=session, **kwargs)
+
     def respawn_candidate(self):
         """The archived sleeve this account may respawn from, or None.
 

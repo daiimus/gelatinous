@@ -171,6 +171,25 @@ rather than deleted (§4), and for a living sleeve shelved from the web:
 `Character.is_archived` (reads the tag first) and `unarchive_character` (keeps
 the attribute and the tag in sync) are the canonical accessors.
 
+**An archived sleeve is not woken** (#3990). It stays on its account's list of
+characters and its puppet lock names that account, so `Account.puppet_object`
+refuses it, for every account, staff included, with the line Evennia gives for
+a body an account may not enter ("You don't have permission to puppet
+'NAME'."). That is under every door that wakes a body: stock `ic <name>`, a
+login, the character menu. The out-of-character screen (`Account.at_look`,
+shown by stock `ooc` and by `look` while out of character) leaves archived
+sleeves out, as the list a login shows does (#2614); when every sleeve on the
+list is archived it is shown as before, since stock Evennia answers an empty
+list with "You don't have a character yet. Use charcreate.". A sleeve that is
+to be woken again is unarchived first. `puppet_object` also notes each body it
+wakes as the account's last (`db._last_puppet`), which is what `ic` with no
+name follows. Stock `ic` notes whatever body it was asked for, refused or not,
+so after a refused `ic <archived sleeve>`, `ic` with no name is refused too
+until a living sleeve is named. `look <name>` while out of character still
+shows an archived sleeve's appearance. Whether players keep stock `ooc` and
+`ic` at all is not decided, nor what an account with no living sleeve is shown
+when it is out of character without the character menu.
+
 **Sleeve attributes (canonical list):**
 
 | Attribute | Where set | Purpose |
