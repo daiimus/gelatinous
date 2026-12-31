@@ -183,8 +183,9 @@ class ASecondWindowJoins(_Windows):
         self.assertEqual(len(told), 1, told)
         self.assertIn(STIRS, told[0])
 
-    def test_one_leaving_while_the_other_stays_tells_the_room_nothing(self):
-        # As before: the sleeve is still in play.
+    def test_control_one_leaving_while_the_other_stays_tells_the_room_nothing(self):
+        # As before this change: the sleeve is still in play.
+        self.told_the_room.reset_mock()
         self.player.unpuppet_object(self.second)
         self.assertEqual(self.sleeve.sessions.count(), 1)
         self.assertEqual(self.lines_told_to_the_room(), [])
@@ -212,4 +213,27 @@ class AJoinDuringADecant(_Windows):
         self.assertEqual(self.looks_at_the_room(second, since), 1)
         self.assertFalse(self.read(second, "A card is taped", since))
         self.assertFalse(self.read(first, "A card is taped", since))
+        self.assertIsNone(self.sleeve.attributes.get("decant_announce_pending"))
+
+    def test_a_decant_that_was_not_played_is_played_for_the_next_connection(self):
+        # The first waking failed part-way: the connection is in the body
+        # and the scene and the card are still owed. A quiet join would
+        # leave them owed until everyone had left, and then play a decant
+        # for a sleeve long in use.
+        self.sleeve.db.decant_announce_pending = True
+        with patch.object(Character, "at_look", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self.log_in()
+        self.assertEqual(self.sleeve.sessions.count(), 1,
+                         "harness: the first connection must be in the body")
+        self.assertEqual(self.lines_told_to_the_room(), [])
+        self.assertTrue(self.sleeve.attributes.get("decant_announce_pending"))
+        since = self.mark()
+
+        second = self.log_in()
+
+        told = self.lines_told_to_the_room()
+        self.assertEqual(len(told), 1, told)
+        self.assertIn("decanting", told[0])
+        self.assertTrue(self.read(second, "A card is taped inside the pod lid", since))
         self.assertIsNone(self.sleeve.attributes.get("decant_announce_pending"))

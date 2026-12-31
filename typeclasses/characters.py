@@ -1517,22 +1517,32 @@ class Character(
         see a sleeve waking rather than an out-of-character login notice.
 
         A connection that joins a sleeve its account is already in (a
-        second window: by logging in, or as the other windows wake at the
-        end of the character menu) is shown the room, and that is all
-        (#3996). The sleeve was awake. The connections already in it are
-        not shown the room again, and the room is not told it stirs.
-        Owner, 2026-12-31, shown a second window joining a character that
-        is already awake, with the recommendation that only the joining
-        window is shown the room and nobody else in the room is told
-        anything: "You may."
+        second window: by logging in, by `ic` from out of character, or
+        as the other windows wake at the end of the character menu) is
+        shown the room, and that is all (#3996). The sleeve was awake.
+        The connections already in it are not shown the room again, and
+        the room is not told it stirs. Owner, 2026-12-31, shown a second
+        window joining a character that is already awake, with the
+        recommendation that only the joining window is shown the room
+        and nobody else in the room is told anything: "You may."
+
+        A sleeve whose decant has not been played yet is not joined
+        quietly: if its first waking failed part-way, the connection is
+        in the body and the scene and the card are still owed, so the
+        next connection gets the whole waking.
 
         Evennia adds the arriving session to the body before it calls
         this hook, and documents that the last of the body's sessions is
-        the one that has just arrived. Its own two lines about a sleeve
-        being shared come from `puppet_object` and are not touched.
+        the one that has just arrived. That is taken on its word. After
+        an unclean stop of the Server the body's list can carry old
+        entries in another order, and the room may then be shown to
+        another of the account's windows; `look` shows it. Evennia's own
+        two lines about a sleeve being shared come from `puppet_object`
+        and are not touched.
         """
         in_the_body = self.sessions.all()
-        if len(in_the_body) > 1:
+        if (len(in_the_body) > 1
+                and not self.attributes.get("decant_announce_pending")):
             self.msg((self.at_look(self.location), {"type": "look"}),
                      options=None, session=in_the_body[-1])
             return
