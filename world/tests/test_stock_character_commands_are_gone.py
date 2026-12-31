@@ -18,12 +18,17 @@ What is pinned here:
   does have them, and the game's set still has the stock commands it
   keeps, so the check is not reading an empty set.
 * **A sleeve's own account still passes its `delete` lock.** The lock is
-  Evennia's and is not changed; the command that asked it is what went.
-  If a later change puts a door back in front of that lock, this is the
-  fact it will meet.
+  Evennia's and is not changed; the command that deleted on it is what
+  went. The website's shelve asks the same lock, and archives. If a
+  later change puts another door in front of that lock, this is the fact
+  it will meet.
 * **The out-of-character screen does not name them**: Evennia's template
-  with those two lines out and nothing else changed.
+  with those two lines out and nothing else changed, and, for an account
+  with no character at all, without the sentence stock Evennia has there
+  ("You don't have a character yet. Use charcreate.").
 """
+from unittest.mock import Mock, patch
+
 from evennia import default_cmds
 from evennia.accounts.accounts import DefaultAccount
 from evennia.utils.test_resources import EvenniaTest
@@ -103,3 +108,37 @@ class TheOutOfCharacterScreen(EvenniaTest):
         self.assertEqual(len(named), 2, "harness: Evennia's template has changed")
         kept = [line for line in stock if line not in named]
         self.assertEqual(Account.ooc_appearance_template.split("\n"), kept)
+
+    # -- the screen as it is rendered --------------------------------
+
+    def _connected(self):
+        """The screen is built only for an account with a connection."""
+        window = Mock(sessid=7, address=("localhost", "testmode"),
+                      protocol_key="telnet")
+        return patch.object(self.account2.sessions, "all", return_value=[window])
+
+    def test_control_stock_evennia_tells_an_account_with_no_character_to_use_it(self):
+        self.assertEqual(list(self.account2.characters.all()), [])
+        with self._connected():
+            text = DefaultAccount.at_look(self.account2, target=[], session=None)
+        self.assertIn("Use |wcharcreate|n", text)
+
+    def test_with_no_character_at_all_the_screen_does_not_point_at_it(self):
+        with self._connected():
+            text = self.account2.at_look(target=[], session=None)
+        self.assertIn("Out-of-Character", text, "harness: not the screen")
+        for key in GONE:
+            self.assertNotIn(key, text)
+        self.assertNotIn("You don't have a character yet", text)
+
+    def test_with_a_sleeve_the_rendered_screen_names_neither(self):
+        sleeve, errors = self.account2.create_character(
+            key="Vera Halloway I", typeclass="typeclasses.characters.Character",
+            location=self.room1, home=self.room1)
+        self.assertFalse(errors, errors)
+        with self._connected():
+            text = self.account2.at_look(
+                target=self.account2.characters.all(), session=None)
+        self.assertIn("Vera Halloway I", text)
+        for key in GONE:
+            self.assertNotIn(key, text)

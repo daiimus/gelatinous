@@ -428,9 +428,10 @@ class AccountCmdSet(default_cmds.AccountCmdSet):
         # for a living sleeve and for an archived one. The game never
         # deletes a sleeve: it archives it, and the body a respawn is
         # owed from, its record and its policy hang on that. A player
-        # who deleted their living sleeve had no sleeve and nothing
-        # owed, and the next login gave them the first-character menu: a
-        # new name and a new 300 points whenever they liked.
+        # who deleted every sleeve they had was owed nothing, and the
+        # next login gave them the first-character menu: a new name and
+        # a new 300 points whenever they liked. (With an archived sleeve
+        # left, a login points the respawn at that one.)
         #
         # `charcreate <name>` calls `Account.create_character` directly,
         # for any account under its limit of living sleeves, which is
@@ -439,7 +440,8 @@ class AccountCmdSet(default_cmds.AccountCmdSet):
         #
         # Nothing in the game uses either: the menu and the website make
         # sleeves, and the website shelves them. The out-of-character
-        # screen stops naming them (`Account.ooc_appearance_template`).
+        # screen stops naming them (`Account.ooc_appearance_template`,
+        # and `Account.at_look` for an account with no character).
         from evennia.commands.default.account import CmdCharCreate, CmdCharDelete
         self.remove(CmdCharCreate())
         self.remove(CmdCharDelete())

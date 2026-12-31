@@ -85,7 +85,9 @@ system-to-player messaging should follow these rules.
    no player command deletes one.** Evennia's stock `charcreate` and
    `chardelete` are taken off the account command set (`AccountCmdSet`,
    #3992), and the out-of-character screen does not name them
-   (`Account.ooc_appearance_template`). Stock `chardelete` deleted a
+   (`Account.ooc_appearance_template`; `Account.at_look` takes out the
+   line stock Evennia has for an account with no character, which names
+   `charcreate`). Stock `chardelete` deleted a
    player's own sleeve for good, living or archived, and stock
    `charcreate` made a body with none of what this step gives one. Stock
    `ooc` and `ic` are still there; whether players keep them is not
