@@ -83,6 +83,25 @@ class CharCreateEvMenu(EvMenu):
         """
         return ""
 
+    def msg(self, txt: str) -> None:
+        """
+        Everything the menu says goes to every connection of the account
+        (#3988).
+
+        EvMenu's own `msg` answers one connection: the one that typed
+        last. An account's connections share this menu as they share a
+        character, and a line typed into any of them is an answer to it,
+        so each of them is shown what it led to. A screen is laid out
+        once, for the connection that typed (`node_formatter` reads that
+        one's width), and sent as it is to the others.
+
+        Owner, 2026-12-31, shown two windows on one character that
+        dies, with the recommendation that both show the death notice
+        and the respawn menu and that an answer typed in either shows in
+        both: "You may."
+        """
+        self.caller.msg(text=(txt, {"type": "menu"}))
+
     def parse_input(self, raw_string: str) -> None:
         """
         Everything typed into the menu comes through here. Before a line
@@ -813,18 +832,56 @@ def _has_its_sleeve_already(caller):
 
 def _menu_session(caller):
     """
-    The session this account's menu is talking to.
+    The session that last answered this account's menu.
 
     EvMenu notes the session behind each line of input on the menu
     (`CmdEvMenuNode`), so with two connections on one account this is the
     one that typed. Falls back to the account's first session, and to
-    None when nobody is connected.
+    None when nobody is connected. The menu's text goes to every
+    connection whichever this is (`CharCreateEvMenu.msg`); this one is
+    the first to wake (`_wake_in`) and the one a screen is laid out for.
     """
     connected = caller.sessions.all()
     session = getattr(caller.ndb._evmenu, "_session", None)
     if session is not None and session in connected:
         return session
     return connected[0] if connected else None
+
+
+def _wake_in(caller: Any, char: Any) -> None:
+    """
+    Wake the account's connections in *char*, the sleeve its menu ends
+    in: the connection that answered the menu first, then every other
+    connection that is in no body (#3988).
+
+    Owner, 2026-12-31, shown two windows at the character menu, with the
+    recommendation that both wake in the new sleeve: "You may." Before
+    that only the one that typed was woken (#3958; owner, 2026-11-29, to
+    the recommendation that the sleeve wakes in the window they typed in
+    and not in the account's first: "You may."). It still wakes first.
+
+    Who is where is asked the way Evennia asks it (`get_puppet`):
+
+    - A connection already in *char* is not woken again. Evennia answers
+      that with "You are already puppeting this object." (#3986). It got
+      there by logging in beside a connection that kept the menu open.
+    - The connection that typed is woken even from another body, as it
+      was before: Evennia takes it out of that one. Only staff can hold
+      a second living sleeve.
+    - Any other connection that is in a body is left in it.
+
+    The second connection to wake joins the first the way a second login
+    joins a character in play: Evennia tells both that the sleeve is
+    shared, and `at_post_puppet` shows the room.
+    """
+    typed = _menu_session(caller)
+    if typed is not None and caller.get_puppet(typed) != char:
+        caller.puppet_object(typed, char)
+    # By identity: sessions compare equal by address, and two windows
+    # from one place are two connections.
+    for session in caller.sessions.all():
+        if session is not typed and caller.get_puppet(session) is None:
+            caller.puppet_object(session, char)
 
 
 def already_decanted(caller, raw_string, **kwargs):
@@ -843,6 +900,8 @@ def already_decanted(caller, raw_string, **kwargs):
     Returns None on purpose. A node with no options closes the menu, and
     with a living sleeve on the account `_charcreate_exit_callback`
     leaves the session connected.
+
+    Every connection that is at the menu is woken (`_wake_in`).
     """
     sleeves = caller.active_sleeves
     session = _menu_session(caller)
@@ -860,18 +919,12 @@ def already_decanted(caller, raw_string, **kwargs):
     char = sleeves[0]
     caller.msg(f"|yA sleeve has already been decanted for you: |c{char.key}|y. "
                f"Transferring consciousness.|n")
-    # A connection that is already in the sleeve is not woken again:
-    # Evennia answers that with "You are already puppeting this object."
-    # (#3986). It got there by logging in, beside another connection that
-    # kept the menu open. By identity: sessions compare equal by address.
-    already_in_it = any(s is session for s in char.sessions.all())
-    if session is not None and not already_in_it:
-        try:
-            caller.puppet_object(session, char)
-        except Exception as e:  # noqa: BLE001 — they keep the sleeve either way
-            caller.msg("|yReconnect to wake in it.|n")
-            from world.combat.debug import get_splattercast
-            get_splattercast().msg(f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
+    try:
+        _wake_in(caller, char)
+    except Exception as e:  # noqa: BLE001 — they keep the sleeve either way
+        caller.msg("|yReconnect to wake in it.|n")
+        from world.combat.debug import get_splattercast
+        get_splattercast().msg(f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
     return None
 
 
@@ -892,7 +945,7 @@ def ended_because_the_sleeve_exists(menu: Any, arriving: Any = None) -> bool:
 
     - a line typed (`CharCreateEvMenu.parse_input`). The line is not taken
       as an answer to the step on show. The menu already notes who typed,
-      and that connection is the one woken.
+      and that connection is the first woken (`_wake_in`).
     - a player who logs in alone with the menu still attached to the
       account (`Account.at_post_login`): nothing closes a menu when its
       connection drops. *arriving* is their connection; the menu is
@@ -982,12 +1035,10 @@ def _turned_to_the_latest_archive(menu: Any, tell: bool) -> bool:
     current: nothing was changed or shown. Returns True when it was
     behind, and a line typed into it must not be taken.
 
-    The new choice is shown to every connection on the account, with
-    `MSG_CHOICES_UPDATED` above it when *tell*. One menu serves all of an
-    account's connections, and after this each of them must be looking at
-    the choice it can actually make. It is laid out for the menu's own
-    session (the one that typed, or has just arrived) and sent as it is
-    to the others.
+    The new choice is shown to every connection on the account, as
+    every screen of the menu is (`CharCreateEvMenu.msg`), with
+    `MSG_CHOICES_UPDATED` above it when *tell*. After this each of them
+    is looking at the choice it can actually make.
 
     If the new choice is not built (its node raised, or EvMenu reported
     a fault in it and carried on), nothing is said about a change, and
@@ -1018,14 +1069,6 @@ def _turned_to_the_latest_archive(menu: Any, tell: bool) -> bool:
         if menu.nodetext is screen:         # the new choice was not built
             (ndb.charcreate_is_respawn, ndb.charcreate_old_character,
              ndb.charcreate_data, ndb.charcreate_opened_at) = notes
-
-    shown_to = menu._session                # `goto` showed it there
-    if menu.nodetext is not screen and shown_to is not None:
-        # Sessions compare equal by address, so by identity: two windows
-        # from one place are two connections.
-        for session in caller.sessions.all():
-            if session is not shown_to:
-                caller.msg(text=(menu.nodetext, {"type": "menu"}), session=session)
     return True
 
 
@@ -1044,6 +1087,51 @@ def show_menu_again(menu: Any) -> None:
             and _turned_to_the_latest_archive(menu, tell=False)):
         return
     menu.display_nodetext()
+
+
+def show_the_step_to(menu: Any, session: Any) -> None:
+    """
+    Show one connection the step an open menu is at: a connection that
+    logs in while another is at the menu (`Account.at_post_login`,
+    #3988). The others already have that screen, so it goes to this one
+    alone. From then on it reads every screen as they do, and may answer.
+
+    Owner, 2026-12-31, shown a second window logging in while the first
+    is at the character menu, with the recommendation that it shows the
+    menu at the same step and that the "already decanting a sleeve in
+    another session" line is no longer used: "You may."
+
+    The menu is not turned to a later archive here (#3982): the other
+    connections are still looking at the screen it shows, and the first
+    line typed into any of them turns it for all of them.
+    """
+    menu.caller.msg(text=(menu.nodetext, {"type": "menu"}), session=session)
+
+
+def start_the_respawn_menu_after_a_death(account: Any, old_character: Any) -> None:
+    """
+    Give an account the respawn menu for a sleeve that has just died
+    under it (`DeathProgressionScript`).
+
+    A character menu may already be open on the account: one connection
+    sat at it while another played the sleeve (#3986 is how that comes
+    about). Starting a new menu would close that one, and closing a menu
+    on an account with no living sleeve disconnects the connection that
+    was using it (`_charcreate_exit_callback`). A death disconnects
+    nobody (#3988), so the open menu becomes the respawn menu for the
+    body that died, as it does for any sleeve archived since it opened
+    (`_turned_to_the_latest_archive`), and every connection is shown it.
+    Nothing is said about a change: the death notice has just said it.
+
+    A menu that does not turn is replaced as before: one that is not the
+    character menu, and the menu of a staff account for a body that
+    belongs to another account (the death is owed to the owner).
+    """
+    menu = account.ndb._evmenu
+    if (isinstance(menu, CharCreateEvMenu)
+            and _turned_to_the_latest_archive(menu, tell=False)):
+        return
+    start_character_creation(account, is_respawn=True, old_character=old_character)
 
 
 def start_character_creation(account, is_respawn=False, old_character=None):
@@ -1277,10 +1365,7 @@ def respawn_finalize_template(caller, raw_string, **kwargs):
 
     # Nobody is connected to wake in the sleeve, so none is made. A node
     # with no options closes the menu; the next login starts it again.
-    # With two connections on the account, the one that answered the menu
-    # is the one that wakes (#3958).
-    session = _menu_session(caller)
-    if session is None:
+    if _menu_session(caller) is None:
         return None
 
     # The sleeve's sex is what the template was rolled with -- the same
@@ -1347,8 +1432,9 @@ def respawn_finalize_template(caller, raw_string, **kwargs):
 __________________________________________________________________
 """)
 
-        # Puppet the character (announces the name, then looks at the room)
-        caller.puppet_object(session, char)
+        # Wake every connection at the menu in it, the one that answered
+        # first (looks at the room).
+        _wake_in(caller, char)
         
         # Clear last_character after successful respawn (matches web path behavior)
         caller.db.last_character = None
@@ -1382,10 +1468,7 @@ def respawn_flash_clone(caller, raw_string, **kwargs):
 
     # Nobody is connected to wake in the clone, so none is made. A node
     # with no options closes the menu; the next login starts it again.
-    # With two connections on the account, the one that answered the menu
-    # is the one that wakes (#3958).
-    session = _menu_session(caller)
-    if session is None:
+    if _menu_session(caller) is None:
         return None
 
     # Create flash clone. A failure here leaves no body behind and the
@@ -1460,8 +1543,9 @@ def respawn_flash_clone(caller, raw_string, **kwargs):
 __________________________________________________________________
 """)
 
-        # Puppet the character (announces the name, then looks at the room)
-        caller.puppet_object(session, char)
+        # Wake every connection at the menu in it, the one that answered
+        # first (looks at the room).
+        _wake_in(caller, char)
         
         # Clear last_character after successful respawn (matches web path behavior)
         caller.db.last_character = None
@@ -2184,9 +2268,9 @@ The static clears. You open your eyes.|n
 __________________________________________________________________
 """)
 
-        # Puppet the character (announces the name, then looks at the
-        # room), on the connection that answered the menu (#3958).
-        caller.puppet_object(_menu_session(caller), char)
+        # Wake every connection at the menu in it, the one that answered
+        # first (looks at the room).
+        _wake_in(caller, char)
 
         char.msg("")
         char.msg("|yType |whelp|y for a list of commands.|n")

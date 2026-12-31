@@ -338,33 +338,43 @@ class Account(DefaultAccount):
         # `ndb.charcreate_data` and discarded everything already typed.
         #
         # Ten fields in on the web client, open a second tab, lose the
-        # lot. The second session is told where the decant is instead.
-        # Told to the session that just arrived, not to the account: a
-        # message to the account goes to every connection, and the one
-        # running the decant read that it was decanting "in another
-        # session" (#3977).
+        # lot. The menu is not restarted: the session that arrives is
+        # shown the menu that is open, at the step it is at.
         menu = getattr(self.ndb, "_evmenu", None)
         if not active_chars and menu:
-            # THE CONNECTION THAT RAN THE DECANT MAY BE GONE (#3980).
-            # Nothing closes a menu when its connection drops, so a
-            # player who lost theirs and logged in again, alone, was told
-            # about "another session" that did not exist, and the menu
-            # stayed silent until they typed. With nobody else connected
-            # on the account the menu is theirs: it is pointed at this
-            # session and shown again, at the step they left off. (A menu
-            # with nothing to show, one whose first step failed, is left
-            # to the notice below: something is better than silence.)
+            # ONE MENU, EVERY CONNECTION (#3988). An account's
+            # connections share its menu as they share a character: each
+            # is shown every screen (`CharCreateEvMenu.msg`) and any of
+            # them may answer. So a session that arrives beside others is
+            # shown the screen they are looking at, and only it: they
+            # have it already. Owner, 2026-12-31, shown a second window
+            # logging in while the first is at the character menu, with
+            # the recommendation that it shows the menu at the same step
+            # and the "another session" line is no longer used: "You
+            # may." (Until then the arriving session was told the decant
+            # was in another session and shown nothing: #2625, #3977.)
             #
+            # THE CONNECTION THAT RAN THE DECANT MAY BE GONE (#3980).
+            # Nothing closes a menu when its connection drops. With
+            # nobody else connected on the account the menu is pointed at
+            # this session and shown again, at the step they left off.
             # The menu may also be behind the account (#3982): the player
             # picked a sleeve on the website while it sat open, and that
             # sleeve has been archived since. Then it is shown from the
             # start, as the respawn menu for that sleeve
             # (`show_menu_again`).
+            #
+            # A menu with nothing to show, one whose first step failed,
+            # is left to the notice below, as before: something is better
+            # than silence. It is the one use the line still has.
             others = [s for s in self.sessions.all() if s is not session]
-            if session is not None and not others and menu.nodetext:
-                from commands.charcreate import show_menu_again
-                menu._session = session
-                show_menu_again(menu)
+            if session is not None and menu.nodetext:
+                from commands.charcreate import show_menu_again, show_the_step_to
+                if others:
+                    show_the_step_to(menu, session)
+                else:
+                    menu._session = session
+                    show_menu_again(menu)
                 return
             self.msg(
                 "|yYou're already decanting a sleeve in another "

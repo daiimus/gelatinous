@@ -13,16 +13,25 @@ then saw zero actives and DISCONNECTED the original session with
 Ten fields into chargen on the web client, open a second tab, lose the
 lot.
 
-The second session is told where the decant is, and only the second
-session: the line went to the account, so the session running the decant
-printed that it was decanting "in another session" (#3977; owner,
-2026-12-24, shown that with the recommendation that only the window that
-just connected gets it: "Sure.").
+The menu is not restarted. The session that arrives is shown the menu
+that is open, at the step it is at, and only that session: the others
+have the screen already (#3988; owner, 2026-12-31, shown a second window
+logging in while the first is at the character menu, with the
+recommendation that it shows the menu at the same step, as a mirror, and
+that the "another session" line is no longer used: "You may.").
+
+Before that the second session was told the decant was "in another
+session" and shown nothing (#2625), and only the second session: the line
+had gone to the account, so the session running the decant printed it too
+(#3977; owner, 2026-12-24, shown that with the recommendation that only
+the window that just connected gets it: "Sure."). The line has one use
+left: a menu with nothing to show, one whose first step failed. It still
+goes to the session that arrived and to no other.
 
 And when there is no other session at all (the connection that ran the
-menu dropped, and the player has logged in again), nobody is told about
-one: the menu is shown again, where they left off (#3980; owner,
-2026-12-24, shown that with that recommendation: "Sure.").
+menu dropped, and the player has logged in again), the menu is pointed at
+the one that came back and shown again, where they left off (#3980;
+owner, 2026-12-24, shown that with that recommendation: "Sure.").
 """
 
 from unittest import TestCase
@@ -48,8 +57,16 @@ def _account(active=(), menu=None):
 
 class TestASecondTabDoesNotRestartChargen(TestCase):
 
+    def _open_menu(self, acc, screen="the step the menu is at"):
+        menu = MagicMock()
+        menu.caller = acc
+        menu.nodetext = screen
+        acc.ndb._evmenu = menu
+        return menu
+
     def test_a_live_menu_blocks_a_second_chargen(self):
-        acc = _account(active=(), menu=MagicMock())
+        acc = _account(active=())
+        self._open_menu(acc)
         arrived = MagicMock()
         acc.sessions.all.return_value = [MagicMock(), arrived]   # a second tab
         with patch("commands.charcreate.start_character_creation") as start:
@@ -57,12 +74,27 @@ class TestASecondTabDoesNotRestartChargen(TestCase):
         start.assert_not_called()
         acc.msg.assert_called()
 
-    def test_the_session_that_just_arrived_is_told_where_the_decant_is(self):
-        acc = _account(active=(), menu=MagicMock())
+    def test_the_session_that_just_arrived_is_shown_the_step_and_no_notice(self):
+        acc = _account(active=())
+        menu = self._open_menu(acc)
         arrived = MagicMock()
         acc.sessions.all.return_value = [MagicMock(), arrived]   # a second tab
         with patch("commands.charcreate.start_character_creation"):
             acc.at_post_login(session=arrived)
+        acc.msg.assert_called_once_with(
+            text=("the step the menu is at", {"type": "menu"}), session=arrived)
+        self.assertIsNot(menu._session, arrived,
+                         "the menu was pointed away from the one using it")
+
+    def test_a_menu_with_nothing_to_show_still_gives_the_notice(self):
+        # The one use the line has left: a menu whose first step failed.
+        acc = _account(active=())
+        self._open_menu(acc, screen=None)
+        arrived = MagicMock()
+        acc.sessions.all.return_value = [MagicMock(), arrived]
+        with patch("commands.charcreate.start_character_creation") as start:
+            acc.at_post_login(session=arrived)
+        start.assert_not_called()
         said = " ".join(str(c.args[0]) for c in acc.msg.call_args_list if c.args)
         self.assertIn(NOTICE, said)
         self.assertIs(acc.msg.call_args.kwargs.get("session"), arrived)
@@ -87,7 +119,9 @@ class TestASecondTabDoesNotRestartChargen(TestCase):
 
 class TestOnlyTheNewConnectionReadsIt(EvenniaTest):
     """A real account with two connections, so the routing is Evennia's
-    own: the one running the decant, and the one that has just arrived."""
+    own: the one running the decant, and the one that has just arrived.
+    The menu is one with nothing to show, the case the notice is left
+    for."""
 
     def setUp(self):
         super().setUp()
@@ -108,7 +142,7 @@ class TestOnlyTheNewConnectionReadsIt(EvenniaTest):
                 if c.kwargs.get("text") is not None]
 
     def test_with_a_decant_open_only_the_new_connection_is_told(self):
-        self.player.ndb._evmenu = MagicMock()
+        self.player.ndb._evmenu = MagicMock(nodetext=None)
         with patch("commands.charcreate.start_character_creation") as start:
             self.player.at_post_login(session=self.arrived)
         start.assert_not_called()
@@ -215,10 +249,49 @@ class TestReconnectingAloneShowsTheMenuAgain(EvenniaTest):
         back = self.log_in()
         self.assertTrue(self.shown(back, NOTICE), self.texts_sent_to(back))
 
-    def test_control_beside_a_live_connection_the_notice_is_given(self):
+    def times_shown(self, session, fragment):
+        return sum(fragment in t for t in self.texts_sent_to(session))
+
+    def test_beside_a_live_connection_the_step_is_shown_to_the_one_that_arrived(self):
+        first = self.log_in()
+        menu = self.player.ndb._evmenu
+        self.has_typed(first)
+        menu.parse_input("")                     # Enter: on to the name prompt
+        second = self.log_in()
+        self.assertIs(self.player.ndb._evmenu, menu, "a new menu was started")
+        self.assertEqual(self.times_shown(second, self.NAME_PROMPT), 1,
+                         self.texts_sent_to(second))
+        self.assertFalse(self.shown(second, self.WELCOME))
+        for session in (first, second):
+            self.assertFalse(self.shown(session, NOTICE), self.texts_sent_to(session))
+        # The one already there has that screen: it is not sent it again.
+        self.assertEqual(self.times_shown(first, self.NAME_PROMPT), 1)
+        self.assertIs(menu._session, first, "the menu was pointed away from the one using it")
+
+    def test_a_line_typed_in_either_is_answered_in_both(self):
         first = self.log_in()
         second = self.log_in()
-        self.assertTrue(self.shown(second, NOTICE), self.texts_sent_to(second))
-        self.assertFalse(self.shown(second, self.WELCOME))
-        self.assertFalse(self.shown(first, NOTICE))
-        self.assertIsNot(self.player.ndb._evmenu._session, second)
+        menu = self.player.ndb._evmenu
+        self.has_typed(second)
+        menu.parse_input("")                     # typed in the second window
+        for session in (first, second):
+            self.assertEqual(self.times_shown(session, self.NAME_PROMPT), 1,
+                             self.texts_sent_to(session))
+        self.has_typed(first)
+        menu.parse_input("Vera")                 # typed in the first window
+        for session in (first, second):
+            self.assertTrue(self.shown(session, "What is your LAST name?"),
+                            self.texts_sent_to(session))
+
+    def test_control_stock_evmenu_answers_only_the_one_that_typed(self):
+        # What `CharCreateEvMenu.msg` replaces. Without this the test
+        # above could pass on a harness that sends everything everywhere.
+        from evennia.utils.evmenu import EvMenu
+        first = self.log_in()
+        second = self.log_in()
+        menu = self.player.ndb._evmenu
+        self.has_typed(second)
+        with patch.object(type(menu), "msg", EvMenu.msg):
+            menu.parse_input("")
+        self.assertTrue(self.shown(second, self.NAME_PROMPT))
+        self.assertFalse(self.shown(first, self.NAME_PROMPT))
