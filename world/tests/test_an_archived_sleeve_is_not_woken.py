@@ -14,10 +14,14 @@ What is pinned here:
   called directly, and through stock `ic` by name. Staff are refused too.
 * **The out-of-character screen does not offer it** (`Account.at_look`),
   from stock `ooc` and from `look` while out of character.
-* **`ic` with no name goes to the sleeve the player lives in.** A body
-  that is woken is noted as the account's last; before, only stock `ic`
-  and character creation noted it, so after a respawn it still named the
-  body that died.
+* **A body that is woken is noted as the account's last**, which is what
+  `ic` with no name follows. Stock `ic`, `ooc` and character creation
+  noted it; a login and the character menu did not. A refusal notes
+  nothing, but stock `ic` notes whatever it was asked for, so after a
+  refused `ic <archived sleeve>`, `ic` with no name is refused too until
+  a living sleeve is named.
+* **With every sleeve archived** the out-of-character screen is as it
+  was, not Evennia's "You don't have a character yet. Use charcreate."
 * **A sleeve that is unarchived can be woken again.**
 
 Harness notes: a real account with a real session logged in through the
@@ -86,12 +90,12 @@ class _OutOfCharacter(EvenniaTest):
         self.addCleanup(void_policy, body.sleeve_uid)
         return body
 
-    def log_in(self):
+    def log_in(self, sessid=60):
         dummy = ServerSession()
         dummy.init_session("telnet", ("localhost", "testmode"), evennia.SESSION_HANDLER)
-        dummy.sessid = 60
+        dummy.sessid = sessid
         evennia.SESSION_HANDLER.portal_connect(dummy.get_sync_data())
-        session = evennia.SESSION_HANDLER.session_from_sessid(60)
+        session = evennia.SESSION_HANDLER.session_from_sessid(sessid)
         evennia.SESSION_HANDLER.login(session, self.player, testmode=True)
         return session
 
@@ -165,10 +169,24 @@ class StockIc(_OutOfCharacter):
         self.types(CmdIC, f"ic {SHELVED}")
         self.assertEqual(self.window.puppet, self.shelved)
 
+    def test_after_a_refusal_ic_with_no_name_asks_for_the_same_sleeve_again(self):
+        # Stock `ic` notes the body it was asked for whether or not it
+        # was let in. Not a way in: it is refused again.
+        self.types(CmdIC, f"ic {SHELVED}")
+        since = self.mark()
+        self.types(CmdIC, "ic")
+        self.assertIsNone(self.window.puppet)
+        self.assertTrue(self.said(REFUSED, since), self.texts_sent(since))
+        self.types(CmdIC, f"ic {LIVING}")
+        self.assertEqual(self.window.puppet, self.living)
+        self.types(CmdOOC, "ooc")
+        self.types(CmdIC, "ic")
+        self.assertEqual(self.window.puppet, self.living)
 
-class IcWithNoNameAfterARespawn(_OutOfCharacter):
-    """The pointer `ic` with no name follows named the body that died:
-    nothing the game does at a respawn used to move it."""
+
+class IcWithNoNameAndAStalePointer(_OutOfCharacter):
+    """The pointer `ic` with no name follows, left naming an archived
+    sleeve: a login and the character menu used not to move it."""
 
     def setUp(self):
         super().setUp()
@@ -205,6 +223,19 @@ class TheOutOfCharacterScreen(_OutOfCharacter):
         self.assertTrue(self.said(LIVING, since), self.texts_sent(since))
         self.assertFalse(self.said(SHELVED, since), self.texts_sent(since))
 
+    def test_with_every_sleeve_archived_the_list_is_shown_as_it_was(self):
+        # Reached by shelving the living sleeve on the website while out
+        # of character. Stock Evennia answers an empty list with a line
+        # that is false here and names `charcreate`.
+        self.types(CmdOOC, "ooc")
+        self.living.archive_character(reason="manual")
+        since = self.mark()
+        self.types(CmdOOCLook, "look")
+        self.assertTrue(self.said(SHELVED, since), self.texts_sent(since))
+        self.assertFalse(self.said("You don't have a character yet", since),
+                         self.texts_sent(since))
+        self.assertFalse(self.said("charcreate|n.", since))
+
     def test_control_the_list_is_what_the_account_holds(self):
         # Without the filter the stock screen lists both: proves the
         # screen under test is the one that would have shown it.
@@ -229,6 +260,26 @@ class TheMethodItself(_OutOfCharacter):
         self.player.unpuppet_object(self.window)
         self.player.puppet_object(self.window, self.shelved)
         self.assertEqual(self.player.db._last_puppet, self.living)
+
+    def test_a_refusal_evennia_makes_does_not_move_the_pointer_either(self):
+        self.player.unpuppet_object(self.window)
+        self.player.puppet_object(self.window, self.obj1)
+        self.assertIsNone(self.window.puppet)
+        self.assertEqual(self.player.db._last_puppet, self.living)
+
+    def test_another_window_is_not_told_of_the_refusal(self):
+        other = self.log_in(sessid=61)
+        self.player.unpuppet_object(self.window)
+        since = self.mark()
+        self.player.puppet_object(self.window, self.shelved)
+        told_other = [str(c.kwargs.get("text")) for c in self.sent.call_args_list[since:]
+                      if c.args and c.args[0] is other and c.kwargs.get("text")]
+        self.assertTrue(self.said(REFUSED, since))
+        self.assertEqual([t for t in told_other if "permission" in t], [])
+
+    def test_control_with_no_connection_evennia_raises_as_before(self):
+        with self.assertRaises(RuntimeError):
+            self.player.puppet_object(None, self.shelved)
 
     def test_control_a_body_that_is_not_a_sleeve_is_left_to_evennia(self):
         # No `is_archived` on it: the stock checks decide.
