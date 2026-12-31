@@ -22,7 +22,8 @@ What is pinned here:
 
 * **A line typed** (`CharCreateEvMenu.parse_input`, which everything typed
   passes through): at every step of both menus the line is not taken, the
-  account is told, the menu closes and the connection that typed is woken.
+  account is told, the menu closes and the connection that typed is woken,
+  with any other connection that is in no body (#3988).
 * **Logging in alone** (`Account.at_post_login`): the menu is ended at the
   login, before anything is typed, and the player is woken once. Not put
   to the owner.
@@ -34,6 +35,8 @@ What is pinned here:
   usual and a line typed is passed on.
 * **A connection that is already in the sleeve** is not woken again
   (Evennia answers that with "You are already puppeting this object.").
+  When the line comes from that one, the connection left at the menu is
+  woken (#3988; before that it stayed out of character).
 * **What is left alone**: a staff account that still has a decant to make,
   and a menu on the account that is not the character menu.
 
@@ -41,6 +44,8 @@ Harness notes: a real account, the real menu stepped with `parse_input`
 (synchronous; no reactor under `evennia test`, #3211), plain `Mock`
 connections (a `MagicMock` iterates as an empty list of sessions), and
 `puppet_object` stood in for, so "woken" is the call it was given. The
+stand-in notes on the connection which body it was put in, as Evennia
+does, and a connection starts in none: that is what the menu asks. The
 website is stood in for by `made_on_the_website`: the sleeve is on the
 account, off the grid, and nothing is owed.
 """
@@ -118,7 +123,9 @@ class _Stage(EvenniaTest):
         patcher.start(); self.addCleanup(patcher.stop)
         patcher = patch.object(self.player, "_send_to_connect_channel")
         patcher.start(); self.addCleanup(patcher.stop)
-        self.puppet = Mock()
+        # What `puppet_object` leaves on a connection: the body it is in.
+        self.puppet = Mock(
+            side_effect=lambda session, body: setattr(session, "puppet", body))
         patcher = patch.object(self.player, "puppet_object", self.puppet)
         patcher.start(); self.addCleanup(patcher.stop)
         for name in ("get_start_location", "get_spawn_location"):
@@ -144,6 +151,7 @@ class _Stage(EvenniaTest):
         else:
             session = Mock()
             session.protocol_flags = {}      # the menu reads the screen width
+            session.puppet = None            # in no body yet
         self.connected.append(session)
         return session
 
@@ -540,13 +548,13 @@ class LoggingInBesideAnotherConnection(_Stage):
         self.puppet.assert_called_once_with(second, body)
         self.puppet.reset_mock()
 
-        # `puppet_object` is stood in for, so say what it would have done.
-        with patch.object(body.sessions, "all", return_value=[second]):
-            self.types(second, "look")
+        self.types(second, "look")
 
         self.assertIsNone(self.player.ndb._evmenu, "the menu stayed open")
         self.assertTrue(self.shown(second, ALREADY))
-        self.puppet.assert_not_called()
+        # The one left at the menu is woken; the one that typed is in
+        # the sleeve already.
+        self.puppet.assert_called_once_with(here, body)
 
 
 class AConnectionAlreadyInTheSleeve(_Stage):
@@ -556,8 +564,8 @@ class AConnectionAlreadyInTheSleeve(_Stage):
         body = self.made_on_the_website()
         self.player.ndb._evmenu = Mock(_session=typed)
         self.addCleanup(setattr, self.player.ndb, "_evmenu", None)
-        patcher = patch.object(body.sessions, "all", return_value=in_the_sleeve)
-        patcher.start(); self.addCleanup(patcher.stop)
+        for session in in_the_sleeve:
+            session.puppet = body           # as `puppet_object` leaves it
         return body
 
     def test_it_is_told_and_not_woken_again(self):
@@ -574,8 +582,9 @@ class AConnectionAlreadyInTheSleeve(_Stage):
         self.puppet.assert_called_once_with(here, body)
 
     def test_another_tab_from_the_same_place_is_still_woken(self):
-        # Sessions compare equal by address, so the question is asked by
-        # identity: the tab in the sleeve is not the tab that typed.
+        # Sessions compare equal by address, so the question is asked of
+        # each connection itself: the tab in the sleeve is not the tab
+        # that typed.
         in_it, typed = _Tab(), _Tab()
         self.assertEqual(in_it, typed, "harness: the two tabs must compare equal")
         self.connected.extend([in_it, typed])
@@ -583,4 +592,15 @@ class AConnectionAlreadyInTheSleeve(_Stage):
         self.assertIsNone(charcreate.already_decanted(self.player, ""))
         self.assertEqual(self.puppet.call_count, 1)
         self.assertIs(self.puppet.call_args.args[0], typed)
+        self.assertIs(self.puppet.call_args.args[1], body)
+
+    def test_a_tab_left_at_the_menu_is_woken_when_the_one_in_the_sleeve_types(self):
+        # The same two tabs the other way round: told apart by identity,
+        # or the tab at the menu would read as the one that typed.
+        in_it, at_the_menu = _Tab(), _Tab()
+        self.connected.extend([in_it, at_the_menu])
+        body = self.stage(typed=in_it, in_the_sleeve=[in_it])
+        self.assertIsNone(charcreate.already_decanted(self.player, ""))
+        self.assertEqual(self.puppet.call_count, 1)
+        self.assertIs(self.puppet.call_args.args[0], at_the_menu)
         self.assertIs(self.puppet.call_args.args[1], body)

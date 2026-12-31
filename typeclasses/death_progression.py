@@ -1079,21 +1079,25 @@ class DeathProgressionScript(DefaultScript):
             splattercast = get_splattercast()
             splattercast.msg(f"DEATH_TELEPORT_ERROR: {getattr(character, 'key', '?')} - {e}")
         
-        # Unpuppet character from account
+        # Take every connection out of the body (#3988). An account may
+        # be in it from several connections at once (two windows), and
+        # `archive_character` below disconnects any that is still in the
+        # body it archives. Only the account's first connection used to
+        # be taken out, so a second window was cut off at the death, and
+        # that first connection need not have been in this body at all.
+        # Owner, 2026-12-31, shown two windows on one character that
+        # dies, with the recommendation that both stay connected and both
+        # show the death notice and the respawn menu: "You may."
         if account:
-            # Get session before unpuppeting
-            session = None
-            if account.sessions.all():
-                session = account.sessions.all()[0]
-            
-            # Unpuppet the dead character
-            if session:
-                account.unpuppet_object(session)
-                
+            in_the_body = list(character.sessions.all())
+            if in_the_body:
+                account.unpuppet_object(in_the_body)
+
                 splattercast = get_splattercast()
                 splattercast.msg(f"DEATH_UNPUPPET: {character.key} unpuppeted from {account.key}")
-        
-        # Archive the dead character (also handles any lingering sessions)
+
+        # Archive the dead character (nobody is in the body by now, so
+        # the archive has nobody to disconnect)
         character.archive_character(reason="death")
         if character.db.death_cause is None:
             # Corpse construction usually records the cause; fall back to
@@ -1112,10 +1116,11 @@ class DeathProgressionScript(DefaultScript):
         account.msg("|r" + "=" * 60 + "|n")
         account.msg("")
         
-        # Start character creation flow (respawn mode)
+        # Start character creation flow (respawn mode). The notice above
+        # and the menu go to every connection of the account (#3988).
         try:
-            from commands.charcreate import start_character_creation
-            start_character_creation(account, is_respawn=True, old_character=old_character)
+            from commands.charcreate import start_the_respawn_menu_after_a_death
+            start_the_respawn_menu_after_a_death(account, old_character)
         except ImportError as e:
             # Fallback if character creation not yet implemented
             account.msg("|yCharacter creation system is under development.|n")

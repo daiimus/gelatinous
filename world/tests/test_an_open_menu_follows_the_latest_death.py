@@ -128,7 +128,9 @@ class _Stage(EvenniaTest):
         patcher.start(); self.addCleanup(patcher.stop)
         patcher = patch.object(self.player, "_send_to_connect_channel")
         patcher.start(); self.addCleanup(patcher.stop)
-        self.puppet = Mock()
+        # What `puppet_object` leaves on a connection: the body it is in.
+        self.puppet = Mock(
+            side_effect=lambda session, body: setattr(session, "puppet", body))
         patcher = patch.object(self.player, "puppet_object", self.puppet)
         patcher.start(); self.addCleanup(patcher.stop)
         for name in ("get_start_location", "get_spawn_location"):
@@ -151,6 +153,7 @@ class _Stage(EvenniaTest):
     def connect(self):
         session = Mock()
         session.protocol_flags = {}          # the menu reads the screen width
+        session.puppet = None                # in no body, as at a menu
         self.connected.append(session)
         return session
 
@@ -476,12 +479,15 @@ class AWindowLeftSitting(_Stage):
     def test_every_connection_on_the_account_is_shown_the_new_choice(self):
         here = self.the_first_death()
         self.a_later_death()
-        second = self.log_in()                      # told of the decant (#3977)
-        self.assertTrue(self.shown(second, NOTICE), self.texts_sent_to(second))
+        second = self.log_in()                      # shown the step (#3988)
+        self.assertFalse(self.shown(second, NOTICE), self.texts_sent_to(second))
+        self.assertEqual(self.times_shown(second, CHOICE), 1)
         self.assertEqual(self.menu_body(), self.first, "the menu turned before a line was typed")
         self.menu.parse_input("1")                  # typed in the first window
         for window in (here, second):
-            self.assertTrue(self.shown(window, UPDATED), self.texts_sent_to(window))
+            # Once each: every screen of the menu goes to every connection.
+            self.assertEqual(self.times_shown(window, UPDATED), 1,
+                             self.texts_sent_to(window))
             self.assertIn(LATER_CLONE, self.last_screen(window, CHOICE))
         self.assertIs(self.menu._session, here, "the menu forgot who typed")
 
@@ -542,7 +548,9 @@ class AWindowLeftSitting(_Stage):
         # Nobody is told their choices have changed when none came up.
         for window in (here, second):
             self.assertFalse(self.shown(window, UPDATED), self.texts_sent_to(window))
-        self.assertFalse(self.shown(second, CHOICE))
+        # The second window has the screen it was shown on arriving (the
+        # step the menu is at, #3988) and no other.
+        self.assertEqual(self.times_shown(second, CHOICE), 1)
         # It still reads as behind, so the next line turns it.
         self.menu.parse_input("1")
         self.assertEqual(self.menu_body(), later)

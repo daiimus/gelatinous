@@ -17,7 +17,7 @@ What is pinned here:
   new name returns to the confirmation with every other choice kept.
 * **The account already has its living sleeve** (made on the website while
   the telnet menu sat open; owner ruling 2026-11-29): the menu says so,
-  closes, and wakes them in it, in the session that typed. The same when
+  closes, and wakes them in it, the session that typed first. The same when
   the sleeve was made by this step and a later one failed. Staff are
   answered the same way (owner, 2026-12-23, #3971), except for a respawn
   still owed while the account holds another living sleeve.
@@ -27,8 +27,11 @@ What is pinned here:
   goto-callable re-runs the node EvMenu last ran, and after a failed
   decant that node is the decant, so a stray key would have run it again.
 * **A random sleeve is not offered under a name in use.**
-* **Two connections on one account** (#3958): the new sleeve wakes on the
-  connection that answered the menu, not on the account's first. All
+* **Two connections on one account**: the new sleeve wakes on the
+  connection that answered the menu first, not on the account's first
+  (#3958), and then on every other connection that is in no body (#3988;
+  owner, 2026-12-31, shown two windows at the character menu with the
+  recommendation that both wake in the new sleeve: "You may."). All
   three decants, and once through the command stock EvMenu puts on the
   account, which is where the note of who typed is made.
 
@@ -69,8 +72,9 @@ def _two_connections(case, typed_on=None):
     earlier one, which the block is given, and the test's own. `typed_on`
     is the note EvMenu keeps of which connection answered the menu; None
     for no note. The stand-in connections must be gone before tearDown,
-    which unpuppets every session the account has."""
-    earlier = object()
+    which unpuppets every session the account has. The earlier one is in
+    no body, as a connection at the menu is."""
+    earlier = mock.Mock(puppet=None)
     if typed_on is not None:
         case.account.ndb._evmenu = mock.Mock(_session=typed_on)
     try:
@@ -82,9 +86,17 @@ def _two_connections(case, typed_on=None):
             case.account.ndb._evmenu = None
 
 
+def _put_in(session, body):
+    session.puppet = body
+
+
 @override_settings(MAX_NR_CHARACTERS=1)
 class _Door(EvenniaTest):
     """An ordinary player's account with no living sleeve, at a menu."""
+
+    def tearDown(self):
+        self.session.puppet = None      # the stand-in put it in a body
+        super().tearDown()
 
     def setUp(self):
         super().setUp()
@@ -94,7 +106,10 @@ class _Door(EvenniaTest):
         self.seen = []
         patcher = mock.patch.object(self.account, "msg", side_effect=self._hear)
         patcher.start(); self.addCleanup(patcher.stop)
-        self.puppet = mock.Mock()
+        # `puppet_object` is stood in for, so "woken" is the call it was
+        # given. The stand-in leaves on the connection the body it was
+        # put in, as Evennia does: that is what the menu asks afterwards.
+        self.puppet = mock.Mock(side_effect=_put_in)
         patcher = mock.patch.object(self.account, "puppet_object", self.puppet)
         patcher.start(); self.addCleanup(patcher.stop)
         for name in ("get_start_location", "get_spawn_location"):
@@ -300,23 +315,54 @@ class TheAccountAlreadyHasItsSleeve(_RespawnDoor):
         self.puppet.assert_called_once_with(self.session, body)
         self.assertIsNone(self.account.ndb.charcreate_data)
 
-    def test_the_session_that_typed_is_the_one_woken(self):
+    def test_the_session_that_typed_is_woken_first_and_the_other_after(self):
         body = self.living_sleeve()
-        earlier = object()                     # another connection, older
+        earlier = mock.Mock(puppet=None)       # another connection, older
         self.account.ndb._evmenu = mock.Mock(_session=self.session)
         with mock.patch.object(self.account.sessions, "all",
                                return_value=[earlier, self.session]):
             charcreate.already_decanted(self.account, "")
         self.account.ndb._evmenu = None
-        self.puppet.assert_called_once_with(self.session, body)
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(self.session, body), mock.call(earlier, body)])
 
-    def test_control_with_no_note_of_who_typed_the_first_session_is_woken(self):
+    def test_control_with_no_note_of_who_typed_the_first_session_is_woken_first(self):
         body = self.living_sleeve()
-        earlier = object()
+        earlier = mock.Mock(puppet=None)
         with mock.patch.object(self.account.sessions, "all",
                                return_value=[earlier, self.session]):
             charcreate.already_decanted(self.account, "")
-        self.puppet.assert_called_once_with(earlier, body)
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(earlier, body), mock.call(self.session, body)])
+
+    def test_a_connection_in_another_body_is_left_in_it(self):
+        # Staff may hold a second living sleeve and be in it from another
+        # connection. Evennia would take that connection out of it.
+        body = self.living_sleeve()
+        elsewhere = mock.Mock(puppet=self.char2)
+        self.account.ndb._evmenu = mock.Mock(_session=self.session)
+        with mock.patch.object(self.account.sessions, "all",
+                               return_value=[elsewhere, self.session]):
+            charcreate.already_decanted(self.account, "")
+        self.account.ndb._evmenu = None
+        self.puppet.assert_called_once_with(self.session, body)
+
+    def test_the_session_that_typed_is_woken_even_from_another_body(self):
+        # As before #3988: the one that answered the menu wakes in the
+        # sleeve, and Evennia takes it out of the body it was in.
+        body = self.living_sleeve()
+        self.session.puppet = self.char2
+        self.addCleanup(setattr, self.session, "puppet", None)
+        charcreate.already_decanted(self.account, "")
+        self.puppet.assert_called_once_with(self.session, body)
+
+    def test_control_the_session_that_typed_is_not_woken_again_in_the_sleeve(self):
+        body = self.living_sleeve()
+        self.session.puppet = body
+        self.addCleanup(setattr, self.session, "puppet", None)
+        charcreate.already_decanted(self.account, "")
+        self.puppet.assert_not_called()
+        self.assertTrue(self.heard("A sleeve has already been decanted for you"))
 
     def test_the_respawn_is_closed_out(self):
         self.assertEqual(self.account.db.last_character, self.old,
@@ -329,6 +375,7 @@ class TheAccountAlreadyHasItsSleeve(_RespawnDoor):
         body = self.living_sleeve()
         self.pick(); self.insure()
         self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+        self.session.puppet = None      # each step tried from out of character
         self.assertEqual(self.bodies_named("Ilse Varga I"), 0)
         self.account.ndb.charcreate_old_character = self.old
         self.assertIsNone(charcreate.respawn_flash_clone(self.account, ""))
@@ -382,6 +429,7 @@ class StaffAreAnsweredLikeAnyoneElse(_RespawnDoor):
         body = self.finished_on_the_website()
         self.pick(); self.insure()
         self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+        self.session.puppet = None      # each step tried from out of character
         self.assertEqual(self.bodies_named("Ilse Varga I"), 0)
         self.account.ndb.charcreate_old_character = self.old
         self.assertIsNone(charcreate.respawn_flash_clone(self.account, ""))
@@ -416,30 +464,227 @@ class StaffAreAnsweredLikeAnyoneElse(_RespawnDoor):
         self.assertEqual(self.bodies_named("Ilse Varga I"), 1)
 
 
-class TheConnectionThatTypedIsWoken(_RespawnDoor):
+class EveryConnectionAtTheMenuIsWoken(_RespawnDoor):
     """Two connections on the account: the new sleeve wakes on the one
-    that answered the menu, not on the account's first (#3958)."""
+    that answered the menu first, not on the account's first (#3958),
+    and then on the other (#3988)."""
 
     def test_a_template_sleeve(self):
         self.pick()
-        with _two_connections(self, typed_on=self.session):
+        with _two_connections(self, typed_on=self.session) as earlier:
+            self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+        body = ObjectDB.objects.get(db_key="Ilse Varga I")
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(self.session, body), mock.call(earlier, body)])
+
+    def test_a_flash_clone(self):
+        self.insure()
+        with _two_connections(self, typed_on=self.session) as earlier:
+            self.assertIsNone(charcreate.respawn_flash_clone(self.account, ""))
+        body = ObjectDB.objects.get(db_key="Jorge Jackson II")
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(self.session, body), mock.call(earlier, body)])
+
+    def test_a_connection_in_another_body_is_left_in_it(self):
+        self.pick()
+        with _two_connections(self, typed_on=self.session) as earlier:
+            earlier.puppet = self.char2
             self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
         body = ObjectDB.objects.get(db_key="Ilse Varga I")
         self.puppet.assert_called_once_with(self.session, body)
 
-    def test_a_flash_clone(self):
-        self.insure()
-        with _two_connections(self, typed_on=self.session):
-            self.assertIsNone(charcreate.respawn_flash_clone(self.account, ""))
-        body = ObjectDB.objects.get(db_key="Jorge Jackson II")
-        self.puppet.assert_called_once_with(self.session, body)
-
-    def test_control_with_no_note_of_who_typed_the_first_connection_is_woken(self):
+    def test_control_with_no_note_of_who_typed_the_first_connection_is_woken_first(self):
         self.pick()
         with _two_connections(self) as earlier:
             self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
         body = ObjectDB.objects.get(db_key="Ilse Varga I")
-        self.puppet.assert_called_once_with(earlier, body)
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(earlier, body), mock.call(self.session, body)])
+
+    # -- a connection that does not wake -----------------------------
+
+    def _three_connections(self, wake):
+        """The test's own connection typed; an earlier and a later one
+        are at the menu too. *wake* stands in for `puppet_object`."""
+        earlier, later = mock.Mock(puppet=None), mock.Mock(puppet=None)
+        self.puppet.side_effect = wake
+        self.account.ndb._evmenu = mock.Mock(_session=self.session)
+        self.addCleanup(setattr, self.account.ndb, "_evmenu", None)
+        return earlier, later, mock.patch.object(
+            self.account.sessions, "all",
+            return_value=[earlier, self.session, later])
+
+    def test_one_of_the_others_failing_to_wake_stops_nothing(self):
+        for which in ("the earlier one", "the later one"):
+            with self.subTest(fails=which):
+                self.puppet.reset_mock()
+                self.session.puppet = None
+                self.seen.clear()
+                failing = []
+
+                def wake(session, body):
+                    if session is failing[0]:
+                        raise RuntimeError("boom")
+                    _put_in(session, body)
+
+                earlier, later, connected = self._three_connections(wake)
+                failing.append(earlier if which == "the earlier one" else later)
+                other = later if which == "the earlier one" else earlier
+                self.living_sleeve(f"Web Made {which.split()[1].title()} I")
+                with connected, mock.patch(
+                        "world.combat.debug.get_splattercast") as staff_channel:
+                    charcreate._wake_in(self.account, self.account.active_sleeves[-1])
+                body = self.account.active_sleeves[-1]
+                self.assertEqual(self.puppet.call_args_list,
+                                 [mock.call(self.session, body),
+                                  mock.call(earlier, body), mock.call(later, body)])
+                self.assertEqual([self.session.puppet, other.puppet], [body, body])
+                self.assertIsNone(failing[0].puppet)
+                # Noted for staff, and nobody is told anything.
+                noted = [str(c.args[0]) for c
+                         in staff_channel.return_value.msg.call_args_list]
+                self.assertEqual(len(noted), 1, noted)
+                self.assertIn("CHARCREATE_PUPPET_ERROR", noted[0])
+                self.assertEqual(self.seen, [])
+
+    def test_a_decant_is_not_reported_as_failed_for_one_of_the_others(self):
+        self.pick()
+        failing = []
+
+        def wake(session, body):
+            if session is failing[0]:
+                raise RuntimeError("boom")
+            _put_in(session, body)
+
+        earlier, later, connected = self._three_connections(wake)
+        failing.append(earlier)
+        with connected:
+            self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+        body = ObjectDB.objects.get(db_key="Ilse Varga I")
+        self.assertEqual([self.session.puppet, later.puppet], [body, body])
+        for line in ("Error creating character", "already been decanted",
+                     "Reconnect to wake"):
+            self.assertFalse(self.heard(line), self.seen)
+
+    def test_when_the_one_that_typed_does_not_wake_neither_do_the_others(self):
+        # What is then said goes to the account, and is true of each of
+        # them: nobody is in the sleeve.
+        self.pick()
+
+        def wake(session, body):
+            if session is self.session:
+                raise RuntimeError("boom")
+            _put_in(session, body)
+
+        earlier, later, connected = self._three_connections(wake)
+        with connected:
+            self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+            told = [c for c in self.account.msg.call_args_list
+                    if "Reconnect to wake" in str(c.args[0] if c.args else "")]
+        body = ObjectDB.objects.get(db_key="Ilse Varga I")
+        # Tried once by the decant and once more by the closing step.
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(self.session, body), mock.call(self.session, body)])
+        self.assertEqual([earlier.puppet, later.puppet], [None, None])
+        self.assertTrue(self.heard("Error creating character: boom"), self.seen)
+        self.assertTrue(self.heard("A sleeve has already been decanted for you"))
+        # Said to each connection that is not in the sleeve: all three.
+        self.assertEqual(len(told), 1, self.seen)
+        self.assertEqual(told[0].kwargs.get("session"), [earlier, self.session, later])
+
+    def _told_to_reconnect(self):
+        return [c.kwargs.get("session") for c in self.account.msg.call_args_list
+                if "Reconnect to wake" in str(c.args[0] if c.args else "")]
+
+    def test_reconnect_is_not_said_to_a_connection_that_is_playing_the_sleeve(self):
+        # The sleeve was made elsewhere and another connection is in it
+        # already (#3986). The one at the menu types, and does not wake.
+        body = self.living_sleeve()
+
+        def wake(session, sleeve):
+            raise RuntimeError("boom")
+
+        playing, later, connected = self._three_connections(wake)
+        playing.puppet = body
+        with connected:
+            self.assertIsNone(charcreate.already_decanted(self.account, ""))
+            told = self._told_to_reconnect()
+        self.assertEqual(told, [[self.session, later]])
+
+    def test_a_wake_that_fails_once_the_connection_is_in_the_sleeve(self):
+        # `puppet_object` puts the connection in the body and then calls
+        # the hook that looks at the room. If that hook fails, the one
+        # that typed is in the sleeve: it is not told to reconnect, and
+        # the others, who were not tried, are.
+        body = self.living_sleeve()
+
+        def wake(session, sleeve):
+            _put_in(session, sleeve)
+            raise RuntimeError("boom")
+
+        earlier, later, connected = self._three_connections(wake)
+        with connected:
+            self.assertIsNone(charcreate.already_decanted(self.account, ""))
+            told = self._told_to_reconnect()
+        self.assertEqual(self.session.puppet, body)
+        self.puppet.assert_called_once_with(self.session, body)
+        self.assertEqual(told, [[earlier, later]])
+
+    def test_through_a_decant_the_closing_step_then_wakes_the_others(self):
+        # The same failure met by a step that decants: the closing step
+        # skips the one that is in the sleeve and wakes the rest.
+        self.pick()
+        tries = []
+
+        def wake(session, sleeve):
+            tries.append(session)
+            _put_in(session, sleeve)
+            if len(tries) == 1:
+                raise RuntimeError("boom")
+
+        earlier, later, connected = self._three_connections(wake)
+        with connected:
+            self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+            told = self._told_to_reconnect()
+        body = ObjectDB.objects.get(db_key="Ilse Varga I")
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(self.session, body), mock.call(earlier, body),
+                          mock.call(later, body)])
+        self.assertEqual(told, [])
+
+    def test_when_the_closing_step_wakes_it_the_others_follow(self):
+        self.pick()
+        tries = []
+
+        def wake(session, body):
+            tries.append(session)
+            if session is self.session and tries.count(session) == 1:
+                raise RuntimeError("boom")
+            _put_in(session, body)
+
+        earlier, later, connected = self._three_connections(wake)
+        with connected:
+            self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+        body = ObjectDB.objects.get(db_key="Ilse Varga I")
+        self.assertEqual([self.session.puppet, earlier.puppet, later.puppet],
+                         [body, body, body])
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(self.session, body), mock.call(self.session, body),
+                          mock.call(earlier, body), mock.call(later, body)])
+        self.assertFalse(self.heard("Reconnect to wake"), self.seen)
+
+    def test_a_refusal_evennia_makes_by_message_is_not_repeated_for_the_others(self):
+        # `puppet_object` can refuse without raising: it tells the
+        # account why and returns. Tried for each connection, each of
+        # them would read it once per connection.
+        self.pick()
+        earlier, later, connected = self._three_connections(
+            lambda session, body: None)
+        with connected:
+            self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+        body = ObjectDB.objects.get(db_key="Ilse Varga I")
+        self.puppet.assert_called_once_with(self.session, body)
+        self.assertEqual([earlier.puppet, later.puppet], [None, None])
 
     def test_control_a_note_that_is_not_among_the_connections_is_not_used(self):
         # `_menu_session` uses the note only when it is among the
@@ -452,7 +697,8 @@ class TheConnectionThatTypedIsWoken(_RespawnDoor):
         with _two_connections(self, typed_on=object()) as earlier:
             self.assertIsNone(charcreate.respawn_flash_clone(self.account, ""))
         body = ObjectDB.objects.get(db_key="Jorge Jackson II")
-        self.puppet.assert_called_once_with(earlier, body)
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(earlier, body), mock.call(self.session, body)])
 
 
 class TheFirstCharacterDoor(_Door):
@@ -527,17 +773,19 @@ class TheFirstCharacterDoor(_Door):
         self.assertEqual(self.bodies_named("Vera Halloway I"), 1, "the finished sleeve was removed")
         self.assertEqual(self.puppet.call_count, 2)
 
-    def test_with_two_connections_the_one_that_typed_is_woken(self):
-        with _two_connections(self, typed_on=self.session):
+    def test_with_two_connections_the_one_that_typed_is_woken_first(self):
+        with _two_connections(self, typed_on=self.session) as earlier:
             self.assertIsNone(charcreate.first_char_finalize(self.account, ""))
         body = ObjectDB.objects.get(db_key="Vera Halloway I")
-        self.puppet.assert_called_once_with(self.session, body)
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(self.session, body), mock.call(earlier, body)])
 
-    def test_control_with_no_note_of_who_typed_the_first_connection_is_woken(self):
+    def test_control_with_no_note_of_who_typed_the_first_connection_is_woken_first(self):
         with _two_connections(self) as earlier:
             self.assertIsNone(charcreate.first_char_finalize(self.account, ""))
         body = ObjectDB.objects.get(db_key="Vera Halloway I")
-        self.puppet.assert_called_once_with(earlier, body)
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(earlier, body), mock.call(self.session, body)])
 
 
 class TheRealMenu(_RespawnDoor):
@@ -596,12 +844,12 @@ class TheRealMenu(_RespawnDoor):
         self.assertIsNone(self.account.ndb._evmenu, "the menu did not close after the decant")
         self.kick.assert_not_called()
 
-    def test_answered_from_a_second_connection_the_sleeve_wakes_there(self):
+    def test_answered_from_a_second_connection_the_sleeve_wakes_there_first(self):
         # The menu was started for one connection and is answered from
         # another, through the command stock EvMenu puts on the account:
         # that command is what notes who typed.
         from evennia.utils.evmenu import CmdEvMenuNode
-        started_on = object()
+        started_on = mock.Mock(puppet=None)
         self.menu._session = started_on
         with mock.patch.object(self.account.sessions, "all",
                                return_value=[started_on, self.session]):
@@ -612,7 +860,8 @@ class TheRealMenu(_RespawnDoor):
                 cmd.func()
         self.assertIsNone(self.account.ndb._evmenu, "the menu did not close")
         body = ObjectDB.objects.get(db_key="Ilse Varga I")
-        self.puppet.assert_called_once_with(self.session, body)
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(self.session, body), mock.call(started_on, body)])
         self.kick.assert_not_called()
 
     def test_a_sleeve_made_elsewhere_closes_the_menu_and_wakes_them(self):

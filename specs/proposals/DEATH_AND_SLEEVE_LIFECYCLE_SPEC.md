@@ -138,7 +138,8 @@ medical scripts:
   person (#2128). An accountless body without `db.is_npc` is archived with a
   `DEATH_TRANSITION_WARN` audit line and is never deleted.
 - **PC (has an account) → ARCHIVE.** Move to Limbo (`#2`, `move_hooks=False`),
-  unpuppet the session, then `archive_character(reason="death")`.
+  unpuppet every session that is in the body (an account may be in it from
+  several connections, #3988), then `archive_character(reason="death")`.
 
 > The delete needs both `account is None` and `db.is_npc` True (a double guard),
 > so a PC that dies with no account attached (an offline death) is archived,
@@ -161,8 +162,11 @@ rather than deleted (§4), and for a living sleeve shelved from the web:
 - Engraves the tombstone (`world.death_records.add_record`, §9); a failure here
   never blocks the archive. **Every archived sleeve gets a tombstone** — death
   or manual retirement alike; `died` is the archive moment.
-- Moves to Limbo (`#2`) and disconnects sessions with *"Sleeve has been archived.
-  Please reconnect to continue."*
+- Moves to Limbo (`#2`) and disconnects any session still in the body with
+  *"Sleeve has been archived. Please reconnect to continue."* A death finds
+  nobody there: `_transition_character_to_death` takes every connection out
+  of the body first (§4, #3988). A living sleeve shelved from the web with
+  its player in it is where this line is read.
 
 `Character.is_archived` (reads the tag first) and `unarchive_character` (keeps
 the attribute and the tag in sync) are the canonical accessors.

@@ -20,10 +20,11 @@ system-to-player messaging should follow these rules.
    it the decision.
    - Zero live sleeves → chargen, or the respawn menu when
      `respawn_candidate()` returns one (#2615).
-   - Zero sleeves with a menu already running in another session → a
-     message instead of a restart, so a second tab cannot tear down a
-     decant in progress (#2625). The message goes to the session that
-     just connected and not to the one running the decant (#3977).
+   - Zero sleeves with a menu already open and another session connected
+     on the account → the menu is not restarted, so a second tab cannot
+     tear down a decant in progress (#2625). The session that arrives is
+     shown the step the menu is at, and only that session (#3988; see
+     "One menu, every connection").
    - Zero sleeves with a menu still attached and nobody else connected
      on the account (the connection that ran it dropped; nothing closes a
      menu when that happens) → the menu is shown again to the returning
@@ -143,6 +144,99 @@ when that body belongs to another account, is owed nothing itself (the
 respawn is recorded on the owning account). If it has a living sleeve of its
 own it is answered by the second case and woken in that sleeve.
 
+### One menu, every connection (#3988)
+
+An account may be connected several times over (`MULTISESSION_MODE = 1`:
+two telnet clients, two tabs of the web client, one of each), and its
+connections share one character. They share its character menu the same
+way: each is shown every screen, any of them may answer, and at the end
+each of them wakes in the sleeve.
+
+Owner, 2026-12-31, shown two cases. Two windows on one character that
+dies, where the first window got the death notice and the respawn menu
+and the other was disconnected and told to reconnect, with the
+recommendation that both stay connected, both show the death notice and
+the menu, an answer typed in either shows in both, and both wake in the
+new sleeve. And a second window that logs in while the first is at the
+character menu, where it was told "You're already decanting a sleeve in
+another session. Finish there, or disconnect it and reconnect here.",
+with the recommendation that it shows the menu at the same step, as a
+mirror, and that the line is no longer used. To both: "You may."
+
+- **Every screen goes to every connection** (`CharCreateEvMenu.msg`).
+  Stock EvMenu answers one connection, the one that typed last. A screen
+  is laid out once, for that connection's width (`node_formatter`), and
+  sent as it is to the others.
+- **A connection that logs in beside one at the menu** is shown the step
+  the menu is at, and only that connection: the others have the screen
+  (`show_the_step_to`, called by `at_post_login`). The menu is not turned
+  to a later archive there (#3982): the others are still looking at the
+  screen it shows, and the first line typed turns it for all of them.
+- **A death takes every connection out of the body** before the body is
+  archived (`_transition_character_to_death`), so `archive_character`
+  finds nobody in it to disconnect. The death notice and the respawn
+  menu go to the account, so to each of them.
+- **The end of the menu wakes every connection that is at it**
+  (`_wake_in`): the one that answered first, then every other connection
+  of the account that is in no body. See §2.
+
+This replaces an earlier answer. Owner, 2026-11-29 (#3958), shown a
+player with two connections whose new body could wake in the window they
+were not typing in, with the recommendation that it wakes in the window
+they typed in: "You may." That window still wakes, and first; the rule
+that the other stays out of character is the part that went.
+
+What follows from the rule, none of it put to the owner:
+
+- **A death while a menu is already open.** One connection sat at a menu
+  while another played the sleeve (see "A menu left open while the
+  sleeve is made elsewhere"). The open menu becomes the respawn menu for
+  the body that died, from the start, as it does for any sleeve archived
+  since it opened (`start_the_respawn_menu_after_a_death`); nothing is
+  said about a change, since the death notice has just said it. A new
+  menu would close the open one, and closing a menu on an account with
+  no living sleeve disconnects the connection that was using it
+  (Abandonment, §2). A menu that does not turn is replaced as before: a
+  staff account's own menu when a body that belongs to another account
+  dies under it. If that staff account has no living sleeve of its own,
+  the connection that was using the menu is disconnected as before
+  ("Sleeve decantation incomplete. Please reconnect to try again."). So
+  a death can still cut a connection off there.
+- **A connection that is in another body** (staff, who may hold two
+  living sleeves) is left in that body, at a death and at the end of the
+  menu. It is not left out of the menu, which sits on the account: until
+  the menu ends, that connection reads its screens and its lines are
+  answered by it. If it types the last answer it wakes in the new
+  sleeve, as the connection that typed always did, and leaves the other
+  body.
+- **A connection that does not wake.** The others follow the one that
+  typed: a failure in waking it is raised before any of them is tried.
+  It ends the menu as any failure after the sleeve is made does ("When
+  the last step fails"): the error is shown and the closing step tries
+  once more, skipping a connection that is in the sleeve by then, and
+  wakes the rest if that works. If the closing step's own try fails,
+  "Reconnect to wake in it." is said to each connection that is not in
+  the sleeve, and to no other. A refusal Evennia makes by message is
+  said once and nobody is woken. If one of the others fails to wake, the
+  decant is not reported as failed and that connection is told nothing:
+  it is out of character, where `ic <name>` or its next login wakes it,
+  or it is in the sleeve, possibly without its look at the room (when
+  the hook after the waking failed). No ordinary cause of any of these
+  is known.
+- **How the second connection wakes.** It joins the first the way a
+  second login joins a character in play. Evennia tells the one that
+  joins "Sharing NAME with another of your sessions." and the one
+  already there "NAME is now shared from another of your sessions.";
+  `at_post_puppet` then shows the room to both, so the first reads it
+  twice, and tells the room the sleeve stirs. The card line
+  `at_post_puppet` sends on a first waking goes to the first connection
+  to wake, the one that typed; the envelope block, which every
+  connection reads, carries the same line. How a join should read is not
+  decided.
+- **The "another session" line has one use left**: a menu with nothing
+  to show, one whose first step failed. A connection that logs in to
+  that is told the line, alone or not, as before.
+
 ### A menu left open while the sleeve is made elsewhere (#3986)
 
 A login opens a character menu only for an account with no living sleeve.
@@ -164,7 +258,7 @@ It is asked in two places:
 - **A line typed** (`CharCreateEvMenu.parse_input`, which all input to the
   menu passes through). The line is not taken as an answer to the step on
   show: no name is kept and no card is picked. The connection that typed
-  is woken in the sleeve.
+  is woken in the sleeve, and so is any other that is in no body (#3988).
 - **Logging in alone** (`Account.at_post_login`). With the menu still
   attached, the login would put the player in the sleeve while the menu
   went on taking every line they typed that was not an exit. The menu is
@@ -176,9 +270,8 @@ With another connection on the account at the login, the menu is left
 alone (it may be in use there) and the login goes on as usual. The first
 line typed into the menu from either connection ends it. A connection that
 is already in the sleeve is not woken a second time; when the line comes
-from that one, the connection left at the menu stays out of character, as
-the other connection does after any decant (§2). Both read the line, which
-goes to the account.
+from that one, the connection left at the menu is woken beside it (#3988).
+Both read the line, which goes to the account.
 
 Not touched: a staff account that is owed a respawn while it holds another
 living sleeve still has a decant to make, so its menu stays open, at a
@@ -219,12 +312,10 @@ steps that decant, and at a login, and now so at every line typed:
 - **A sleeve that is dying** counts as living until its death completes.
   With one connection at the menu and another in the sleeve when it is
   killed, a line typed at the menu in that window wakes that connection
-  in the dying body. When the death completes, the account's first
-  connection is taken out of the body and given the respawn menu, and
-  `archive_character` disconnects any connection still in it ("Sleeve has
-  been archived. Please reconnect to continue."). The website answers a
-  dying sleeve with its own line (`MSG_SLEEVE_DYING`), so the two doors
-  differ here.
+  in the dying body. When the death completes, every connection in the
+  body is taken out of it and each is shown the respawn menu (#3988). The
+  website answers a dying sleeve with its own line (`MSG_SLEEVE_DYING`),
+  so the two doors differ here.
 
 ### A menu left open while a later sleeve is archived (#3982)
 
@@ -234,8 +325,9 @@ its connection drops, and the website is a second door. So an account can
 pick a sleeve on the website and have that sleeve archived in turn while a
 menu sits open. The ordinary way is to shelve it on the website. A death is
 far rarer: a sleeve with nobody in it is off the grid and cannot be
-attacked, and a death that completes with its player in the body starts
-a new menu over the open one.
+attacked, and a death that completes with its player in the body turns
+the open menu in the death step itself (see "One menu, every
+connection").
 
 An archive names itself on the account that owns the sleeve
 (`last_character`) and dates itself (`archived_date`). The open menu is
@@ -266,9 +358,9 @@ It is asked in two places:
   the menu passes through). In a window that was left sitting the old
   screen is still up, so the line was chosen from it. It is not taken,
   whatever it was. Every connection on the account is shown the choice
-  for that sleeve, with "Your sleeve records changed while this menu was
-  open. These are your choices now." above it: one menu serves all of an
-  account's connections, and none of them is left looking at a choice it
+  for that sleeve, as it is shown every screen of the menu (#3988), with
+  "Your sleeve records changed while this menu was open. These are your
+  choices now." above it: none of them is left looking at a choice it
   can no longer make. The line and the choice are one message, laid out
   for the connection that typed; a reconnect before anything is chosen
   shows that screen again as it was, line included. Not put to the
@@ -336,13 +428,14 @@ clone) do, in order:
    the character has no session, so nothing renders; the player never sees
    the Limbo staging area (boilerplate desc, archived sleeves).
 2. Send the framed decant block to the **account** (`caller.msg`).
-3. `caller.puppet_object(...)` last — the puppet-look of the spawn room
-   lands after the narrative (#1572). The sleeve wakes on the connection
-   that answered the menu (`_menu_session`): with two connections on the
+3. `_wake_in(...)` last — the puppet-look of the spawn room lands after
+   the narrative (#1572). The sleeve wakes first on the connection that
+   answered the menu (`_menu_session`): with two connections on the
    account, the one the player typed in, not the account's first (#3958).
-   `already_decanted` wakes them the same way. The other connection gets
-   the decant block, which goes to the account, and stays out of
-   character.
+   Then it wakes on every other connection of the account that is in no
+   body (#3988; see "One menu, every connection"). `already_decanted`
+   wakes them the same way. Every connection reads the decant block,
+   which goes to the account.
 
 **Abandonment:** the menu's `cmd_on_exit` callback disconnects only the
 session that was actually running the abandoned menu, and only while that
