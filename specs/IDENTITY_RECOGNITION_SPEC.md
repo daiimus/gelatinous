@@ -930,7 +930,7 @@ Observers or targets without a `dbref` are not cached and roll on every call (ke
 
 The pierce constants tune roll difficulty; the recency constants tune memory hygiene.
 
-**Testing note.** `evennia test` uses the live development database. Tests that touch the keyword catalog must patch `world.identity.ServerConfig.objects.conf` to return a deterministic value (typically `None`, to force the default-frozenset fallback); otherwise they pick up live `KeywordEvent` rows and become non-reproducible. `attempt_disguise_pierce` imports `world.combat.dice.opposed_roll` locally, so patches must target `world.combat.dice.opposed_roll`, not `world.identity.opposed_roll`.
+**Testing note.** Tests run on a test database with no live data (`DEVELOPMENT_GUIDE.md`, Tests on a pull request). Tests that touch the keyword catalog should still patch `world.identity.ServerConfig.objects.conf` to return a deterministic value (typically `None`, to force the default-frozenset fallback): a test that is not a Django `TestCase` leaves what it writes for the rest of the run (`DEVELOPMENT_GUIDE.md`, Which Base Class), so a catalog one test stores is read by the next. `attempt_disguise_pierce` imports `world.combat.dice.opposed_roll` locally, so patches must target `world.combat.dice.opposed_roll`, not `world.identity.opposed_roll`.
 
 ### Impersonation
 
