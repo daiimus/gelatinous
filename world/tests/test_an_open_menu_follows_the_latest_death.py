@@ -128,7 +128,9 @@ class _Stage(EvenniaTest):
         patcher.start(); self.addCleanup(patcher.stop)
         patcher = patch.object(self.player, "_send_to_connect_channel")
         patcher.start(); self.addCleanup(patcher.stop)
-        self.puppet = Mock()
+        # What `puppet_object` leaves on a connection: the body it is in.
+        self.puppet = Mock(
+            side_effect=lambda session, body: setattr(session, "puppet", body))
         patcher = patch.object(self.player, "puppet_object", self.puppet)
         patcher.start(); self.addCleanup(patcher.stop)
         for name in ("get_start_location", "get_spawn_location"):

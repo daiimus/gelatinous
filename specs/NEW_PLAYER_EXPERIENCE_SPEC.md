@@ -196,11 +196,12 @@ What follows from the rule, none of it put to the owner:
   said about a change, since the death notice has just said it. A new
   menu would close the open one, and closing a menu on an account with
   no living sleeve disconnects the connection that was using it
-  (Abandonment, §2). A menu that does not turn is replaced as before,
-  and the connection that was using it is disconnected as before
-  ("Sleeve decantation incomplete. Please reconnect to try again."): a
+  (Abandonment, §2). A menu that does not turn is replaced as before: a
   staff account's own menu when a body that belongs to another account
-  dies under it. So a death can still cut a connection off there.
+  dies under it. If that staff account has no living sleeve of its own,
+  the connection that was using the menu is disconnected as before
+  ("Sleeve decantation incomplete. Please reconnect to try again."). So
+  a death can still cut a connection off there.
 - **A connection that is in another body** (staff, who may hold two
   living sleeves) is left in that body, at a death and at the end of the
   menu. It is not left out of the menu, which sits on the account: until
@@ -208,21 +209,28 @@ What follows from the rule, none of it put to the owner:
   answered by it. If it types the last answer it wakes in the new
   sleeve, as the connection that typed always did, and leaves the other
   body.
-- **A connection that does not wake.** If waking the connection that
-  typed fails, the others are woken all the same, and the menu ends as
-  it does when a later step fails ("When the last step fails"); that
-  connection alone is told "Reconnect to wake in it." If one of the
-  others fails to wake, nothing is said, it stays out of character until
-  its next login, and the decant is not reported as failed.
+- **A connection that does not wake.** The others follow the one that
+  typed: if it does not wake, neither do they. A failure in waking it
+  ends the menu as any failure after the sleeve is made does ("When the
+  last step fails"): the error is shown, the closing step tries once
+  more, and wakes them all if that works; if it fails again the account
+  is told "Reconnect to wake in it.", which is then true of every
+  connection. A refusal Evennia makes by message is said once and nobody
+  is woken. If one of the others fails to wake, the decant is not
+  reported as failed and that connection is told nothing: it is out of
+  character, where `ic` or its next login wakes it, or it is in the
+  sleeve without its look at the room (when the hook after the waking
+  failed). No ordinary cause of any of these is known.
 - **How the second connection wakes.** It joins the first the way a
   second login joins a character in play. Evennia tells the one that
   joins "Sharing NAME with another of your sessions." and the one
   already there "NAME is now shared from another of your sessions.";
   `at_post_puppet` then shows the room to both, so the first reads it
   twice, and tells the room the sleeve stirs. The card line
-  `at_post_puppet` sends on a first waking goes to the connection that
-  typed; the envelope block, which every connection reads, carries the
-  same line. How a join should read is not decided.
+  `at_post_puppet` sends on a first waking goes to the first connection
+  to wake, the one that typed; the envelope block, which every
+  connection reads, carries the same line. How a join should read is not
+  decided.
 - **The "another session" line has one use left**: a menu with nothing
   to show, one whose first step failed. A connection that logs in to
   that is told the line, alone or not, as before.

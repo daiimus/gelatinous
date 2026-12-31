@@ -877,28 +877,36 @@ def _wake_in(caller: Any, char: Any) -> None:
     joins a character in play: Evennia tells both that the sleeve is
     shared, and `at_post_puppet` shows the room.
 
-    If waking the connection that typed fails, the others are woken all
-    the same and the failure is raised, as it was when that connection
-    was the only one woken. One of the others failing to wake stops
-    nothing: it is noted for staff, that connection stays out of
-    character until its next login, and the decant is not reported as
-    having failed.
+    The others follow the one that typed. If that one does not wake,
+    neither do they, and what a caller then says is true of every
+    connection: a failure in waking it is raised, as it was when it was
+    the only one woken; a refusal Evennia makes by message ("You don't
+    have permission to puppet ...") is said once and nobody else is
+    tried.
+
+    One of the others failing to wake stops nothing. The decant is done
+    and is not reported as failed; the failure is noted for staff, and
+    that connection is left as Evennia left it: out of character, where
+    `ic` or its next login wakes it, or in the sleeve without its look
+    at the room when it was the hook after the waking that failed.
     """
     typed = _menu_session(caller)
-    try:
-        if typed is not None and caller.get_puppet(typed) != char:
-            caller.puppet_object(typed, char)
-    finally:
-        # By identity: sessions compare equal by address, and two windows
-        # from one place are two connections.
-        for session in caller.sessions.all():
-            if session is not typed and caller.get_puppet(session) is None:
-                try:
-                    caller.puppet_object(session, char)
-                except Exception as e:  # noqa: BLE001 — must not stop the others
-                    from world.combat.debug import get_splattercast
-                    get_splattercast().msg(
-                        f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
+    if typed is None:
+        return
+    if caller.get_puppet(typed) != char:
+        caller.puppet_object(typed, char)
+        if caller.get_puppet(typed) != char:
+            return
+    # By identity: sessions compare equal by address, and two windows
+    # from one place are two connections.
+    for session in caller.sessions.all():
+        if session is not typed and caller.get_puppet(session) is None:
+            try:
+                caller.puppet_object(session, char)
+            except Exception as e:  # noqa: BLE001 — must not stop the others
+                from world.combat.debug import get_splattercast
+                get_splattercast().msg(
+                    f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
 
 
 def already_decanted(caller, raw_string, **kwargs):
@@ -920,7 +928,7 @@ def already_decanted(caller, raw_string, **kwargs):
 
     With one living sleeve, every connection that is at the menu is
     woken in it (`_wake_in`). With several, they are shown the list and
-    nobody is woken.
+    this step wakes nobody.
     """
     sleeves = caller.active_sleeves
     session = _menu_session(caller)
@@ -941,8 +949,7 @@ def already_decanted(caller, raw_string, **kwargs):
     try:
         _wake_in(caller, char)
     except Exception as e:  # noqa: BLE001 — they keep the sleeve either way
-        # The connection that typed is the one that did not wake.
-        caller.msg("|yReconnect to wake in it.|n", session=session)
+        caller.msg("|yReconnect to wake in it.|n")
         from world.combat.debug import get_splattercast
         get_splattercast().msg(f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
     return None
@@ -1145,13 +1152,14 @@ def start_the_respawn_menu_after_a_death(account: Any, old_character: Any) -> No
     notice has just said it.
 
     A menu that does not turn is replaced as before, and where it was a
-    character menu the connection that was using it is disconnected as
-    before. That is the menu of a staff account when the body that died
-    under it belongs to another account (the death is owed to the
-    owner, so nothing on the staff account names it), and a menu that is
-    already the respawn menu for this same body (the body would have to
-    be unarchived by hand to die again). A menu on the account that is
-    not the character menu is replaced too.
+    character menu on an account with no living sleeve of its own, the
+    connection that was using it is disconnected as before
+    (`_charcreate_exit_callback`). That is the menu of a staff account
+    when the body that died under it belongs to another account (the
+    death is owed to the owner, so nothing on the staff account names
+    it), and a menu that is already the respawn menu for this same body
+    (the body would have to be unarchived by hand to die again). A menu
+    on the account that is not the character menu is replaced too.
     """
     menu = account.ndb._evmenu
     if (isinstance(menu, CharCreateEvMenu)
