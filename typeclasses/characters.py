@@ -1515,7 +1515,28 @@ class Character(
         the player and "<name> has entered the game." to the room. The
         chargen/respawn flows narrate the decant themselves, and bystanders
         see a sleeve waking rather than an out-of-character login notice.
+
+        A connection that joins a sleeve its account is already in (a
+        second window: by logging in, or as the other windows wake at the
+        end of the character menu) is shown the room, and that is all
+        (#3996). The sleeve was awake. The connections already in it are
+        not shown the room again, and the room is not told it stirs.
+        Owner, 2026-12-31, shown a second window joining a character that
+        is already awake, with the recommendation that only the joining
+        window is shown the room and nobody else in the room is told
+        anything: "You may."
+
+        Evennia adds the arriving session to the body before it calls
+        this hook, and documents that the last of the body's sessions is
+        the one that has just arrived. Its own two lines about a sleeve
+        being shared come from `puppet_object` and are not touched.
         """
+        in_the_body = self.sessions.all()
+        if len(in_the_body) > 1:
+            self.msg((self.at_look(self.location), {"type": "look"}),
+                     options=None, session=in_the_body[-1])
+            return
+
         self.msg((self.at_look(self.location), {"type": "look"}), options=None)
 
         if self.location:

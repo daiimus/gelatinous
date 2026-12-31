@@ -236,15 +236,13 @@ What follows from the rule, none of it put to the owner:
   the hook after the waking failed). No ordinary cause of any of these
   is known.
 - **How the second connection wakes.** It joins the first the way a
-  second login joins a character in play. Evennia tells the one that
-  joins "Sharing NAME with another of your sessions." and the one
-  already there "NAME is now shared from another of your sessions.";
-  `at_post_puppet` then shows the room to both, so the first reads it
-  twice, and tells the room the sleeve stirs. The card line
-  `at_post_puppet` sends on a first waking goes to the first connection
-  to wake, the one that typed; the envelope block, which every
-  connection reads, carries the same line. How a join should read is not
-  decided.
+  second login joins a character in play (§5, "A connection that
+  joins"): Evennia tells the one that joins "Sharing NAME with another
+  of your sessions." and the one already there "NAME is now shared from
+  another of your sessions.", and the one that joins is shown the room.
+  The card line `at_post_puppet` sends on a first waking goes to the
+  first connection to wake, the one that typed; the envelope block,
+  which every connection reads, carries the same line.
 - **The "another session" line has one use left**: a menu with nothing
   to show, one whose first step failed. A connection that logs in to
   that is told the line, alone or not, as before.
@@ -546,6 +544,21 @@ capitalization only at genuine sentence starts, #1588).
 | First puppet ever | framed decant block, then the room (telnet doors only today — see below), then "A card is taped inside the pod lid: SLEEVE POLICY: …" (every door, #3667); on the telnet first-character door, then "Type help for a list of commands." | the tech scene: pod cracked, envelope unzipped, body peeled from the nutrigel (one-shot `db.decant_announce_pending`, set at every creation point incl. web) |
 | Later logins | the room | "{Actor} stirs as consciousness returns." |
 | Logout | — | "{Actor} goes still, eyes emptying to static; the vacant sleeve is quietly gone." (stow-away behavior preserved: `prelogout_location`, body off-grid) |
+
+**A connection that joins** a sleeve its account is already in (a second
+window: by logging in, or as the other windows wake at the end of the
+character menu) is shown the room, and that is all (#3996). The sleeve was
+awake: the connections already in it are not shown the room again, and the
+room is told nothing. Owner, 2026-12-31, shown a second window joining a
+character that is already awake, where the window already in it was shown
+the room a second time and the room read the stir line again, with the
+recommendation that only the joining window is shown the room and nobody
+else in the room is told anything: "You may." Evennia's own two lines
+("Sharing NAME with another of your sessions." to the one that joins,
+"NAME is now shared from another of your sessions." to the others) are
+left as they are. A window that leaves while another stays is told
+"Quitting. One session is still connected." by Evennia; the others and the
+room are told nothing, as before.
 
 A hidden character stays hidden across login and logout: the decant, stir
 and logout lines reach only observers who can perceive them (#3037).
