@@ -80,6 +80,18 @@ system-to-player messaging should follow these rules.
    If the name is taken by the time the sleeve is created, the player goes
    back to the first-name prompt, and the new name returns them to the
    final confirmation with the rest of their choices kept (#2550, #3932).
+
+   **This menu and the website are the only doors that make a sleeve, and
+   no player command deletes one.** Evennia's stock `charcreate` and
+   `chardelete` are taken off the account command set (`AccountCmdSet`,
+   #3992), and the out-of-character screen does not name them
+   (`Account.ooc_appearance_template`; `Account.at_look` takes out the
+   line stock Evennia has for an account with no character, which names
+   `charcreate`). Stock `chardelete` deleted a
+   player's own sleeve for good, living or archived, and stock
+   `charcreate` made a body with none of what this step gives one. Stock
+   `ooc` and `ic` are still there; whether players keep them is not
+   decided.
 4. **Finalize** — the decant. Ordering is load-bearing; see §2.
 5. **First look** — the spawn room (`START_LOCATION`, secret settings)
    arrives as the payoff of "you open your eyes", *outside* the framed

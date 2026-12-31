@@ -25,6 +25,11 @@ several more options for customizing the Guest account system.
 from evennia.accounts.accounts import DefaultAccount, DefaultGuest
 
 
+#: What stock Evennia's out-of-character screen says to an account with
+#: no character, word for word (`DefaultAccount.at_look`).
+_STOCK_NO_CHARACTER_LINE = "You don't have a character yet. Use |wcharcreate|n."
+
+
 class Account(DefaultAccount):
     """
     An Account is the actual OOC player entity. It doesn't exist in the game,
@@ -135,6 +140,26 @@ class Account(DefaultAccount):
      - at_post_chnnel_msg(message, channel, senders=None, **kwargs)
 
     """
+
+    #: The out-of-character screen (stock `ooc`, and `look` while out of
+    #: character): Evennia's own template without the two lines that
+    #: named `charcreate` and `chardelete`, which the account no longer
+    #: has (#3992). Nothing else in it is changed.
+    ooc_appearance_template = """
+--------------------------------------------------------------------
+{header}
+
+{sessions}
+
+  |whelp|n - more commands
+  |wpublic <text>|n - talk on public channel
+  |wic <name>|n - enter the game as character (|wooc|n to get back here)
+  |wic|n - enter the game as latest character controlled.
+
+{characters}
+{footer}
+--------------------------------------------------------------------
+""".strip()
 
     def _sleeves_split(self):
         """Split this account's characters into (active, archived) using the
@@ -276,8 +301,8 @@ class Account(DefaultAccount):
         If that leaves nothing, the list is shown as it was handed over.
         Stock Evennia answers an empty list with "You don't have a
         character yet. Use charcreate.", which is false of an account
-        whose sleeves are all archived and names a stock command that
-        makes a body without the character menu. An account is in that
+        whose sleeves are all archived and names a stock command the
+        account does not have (#3992). An account is in that
         state only if its living sleeve was shelved on the website while
         it was out of character; what it should be shown then is not
         decided.
@@ -287,7 +312,13 @@ class Account(DefaultAccount):
             living = [body for body in target
                       if body and not getattr(body, "is_archived", False)]
             target = living or target
-        return super().at_look(target=target, session=session, **kwargs)
+        text = super().at_look(target=target, session=session, **kwargs)
+        # An account with no character at all (staff destroyed its last
+        # body while it was connected): stock Evennia tells it to use
+        # `charcreate`, which the account no longer has (#3992). The
+        # sentence comes out and nothing is put in its place; its next
+        # login opens the character menu.
+        return text.replace(_STOCK_NO_CHARACTER_LINE, "")
 
     def respawn_candidate(self):
         """The archived sleeve this account may respawn from, or None.

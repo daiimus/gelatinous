@@ -418,6 +418,34 @@ class AccountCmdSet(default_cmds.AccountCmdSet):
         # any commands you add below will overload the default ones.
         #
 
+        # Evennia's stock `charcreate` and `chardelete` come off (#3992).
+        # Both are locked `cmd:pperm(Player)`, so any player could type
+        # them, in a sleeve or out of one.
+        #
+        # `chardelete <name>` deletes a body for good after a yes/no. A
+        # sleeve is made by `Account.create_character`, which gives it
+        # the lock `delete:id(<account id>)`, so its own account passed,
+        # for a living sleeve and for an archived one. The game never
+        # deletes a sleeve: it archives it, and the body a respawn is
+        # owed from, its record and its policy hang on that. A player
+        # who deleted every sleeve they had was owed nothing, and the
+        # next login gave them the first-character menu: a new name and
+        # a new 300 points whenever they liked. (With an archived sleeve
+        # left, a login points the respawn at that one.)
+        #
+        # `charcreate <name>` calls `Account.create_character` directly,
+        # for any account under its limit of living sleeves, which is
+        # any account whose sleeves are all archived. The body has none
+        # of what the character menu or the website gives one.
+        #
+        # Nothing in the game uses either: the menu and the website make
+        # sleeves, and the website shelves them. The out-of-character
+        # screen stops naming them (`Account.ooc_appearance_template`,
+        # and `Account.at_look` for an account with no character).
+        from evennia.commands.default.account import CmdCharCreate, CmdCharDelete
+        self.remove(CmdCharCreate())
+        self.remove(CmdCharDelete())
+
 
 class UnloggedinCmdSet(default_cmds.UnloggedinCmdSet):
     """
