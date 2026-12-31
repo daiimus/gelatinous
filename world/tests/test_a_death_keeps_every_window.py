@@ -28,7 +28,12 @@ What is pinned here:
   that was using it.
 * **A connection that is in another body** is left in it. Only staff can
   hold a second living sleeve. The account's first connection used to be
-  taken out of whatever body it was in.
+  taken out of whatever body it was in. It is shown the menu all the
+  same, and wakes in the new sleeve if it types the last answer.
+* **A menu that does not turn** is replaced as it was before: a staff
+  account's own menu when a body of another account dies under it (the
+  window that was using it is still disconnected), and a menu on the
+  account that is not the character menu.
 
 Harness notes: a real account, real sessions logged in through the
 session handler (so the login is `Account.at_post_login` and the waking
@@ -353,3 +358,77 @@ class AConnectionInAnotherBody(_Windows):
         self.assertEqual(self.elsewhere.puppet, self.other)
         self.assertIsNone(self.in_it.puppet)
         self.assertEqual(self.kicked(), [])
+
+    def test_it_is_shown_the_menu_all_the_same(self):
+        # Left in its body, not out of the menu: the menu sits on the
+        # account. (That its lines are answered by the menu is the
+        # account's command set at work, which needs the command handler
+        # and is not reached here.)
+        self.dies(self.dying)
+        self.assertEqual(self.times_shown(self.elsewhere, CHOICE), 1,
+                         self.texts_sent_to(self.elsewhere))
+
+    def test_when_it_types_the_last_answer_it_wakes_in_the_new_sleeve(self):
+        # The connection that typed wakes, as it always did: Evennia
+        # takes it out of the other body.
+        self.dies(self.dying)
+        self.types(self.elsewhere, "1", "y")
+        self.assertIsNone(self.player.ndb._evmenu, "the menu did not close")
+        new = [c for c in self.player.active_sleeves if c != self.other][0]
+        self.addCleanup(void_policy, new.sleeve_uid)
+        self.assertEqual(self.elsewhere.puppet, new)
+        self.assertEqual(self.in_it.puppet, new)
+        self.assertEqual(self.other.sessions.count(), 0)
+
+
+class AMenuThatDoesNotTurn(_Windows):
+    """What `start_the_respawn_menu_after_a_death` leaves as it was."""
+
+    def test_control_a_staff_menu_is_replaced_for_another_accounts_body(self):
+        # A staff account with no sleeve of its own sits at its own menu
+        # in one window and, in another, is in a body that belongs to
+        # another account. That body's death is owed to its owner, so
+        # nothing on the staff account names it and its menu does not
+        # turn: a new one is started over it, and the window that was
+        # using the old one is disconnected, as before #3988.
+        self.player.permissions.add("Developer")
+        at_the_menu = self.log_in()
+        old_menu = self.player.ndb._evmenu
+        self.assertIsInstance(old_menu, charcreate.CharCreateEvMenu)
+        self.types(at_the_menu, "")
+        theirs = create_object(Character, key="Somebody Elses I", location=self.room1)
+        theirs.locks.add(f"puppet:pid({self.account.id}) or perm(Developer) "
+                         "or pperm(Developer)")
+        self.account.characters.add(theirs)
+        self.addCleanup(void_policy, theirs.sleeve_uid)
+        in_it = self.log_in()
+        self.player.puppet_object(in_it, theirs)
+        self.assertEqual(in_it.puppet, theirs, "harness: staff must be in the body")
+
+        self.dies(theirs)
+
+        menu = self.player.ndb._evmenu
+        self.assertIsInstance(menu, charcreate.CharCreateEvMenu)
+        self.assertIsNot(menu, old_menu, "the staff account's own menu was turned")
+        self.assertEqual(self.player.ndb.charcreate_old_character, theirs)
+        self.assertEqual(self.account.db.last_character, theirs,
+                         "harness: the death must be owed to the owner")
+        self.assertEqual([who for who, why in self.kicked()], [at_the_menu])
+        self.assertIn("Sleeve decantation incomplete", self.kicked()[0][1])
+        self.assertIsNone(in_it.puppet)
+
+    def test_a_menu_that_is_not_the_character_menu_is_replaced_not_turned(self):
+        from unittest.mock import Mock
+        body = self.a_living_sleeve()
+        only = self.log_in()
+        self.assertEqual(only.puppet, body)
+        other_menu = Mock()
+        self.player.ndb._evmenu = other_menu
+        with patch("commands.charcreate._turned_to_the_latest_archive",
+                   wraps=charcreate._turned_to_the_latest_archive) as turned:
+            self.dies(body)
+        turned.assert_not_called()
+        other_menu.close_menu.assert_called_once()
+        self.assertIsInstance(self.player.ndb._evmenu, charcreate.CharCreateEvMenu)
+        self.assertEqual(self.player.ndb.charcreate_old_character, body)
+        self.assertEqual(self.times_shown(only, CHOICE), 1, self.texts_sent_to(only))

@@ -1096,7 +1096,8 @@ class DeathProgressionScript(DefaultScript):
                 splattercast = get_splattercast()
                 splattercast.msg(f"DEATH_UNPUPPET: {character.key} unpuppeted from {account.key}")
 
-        # Archive the dead character (nobody is in it by now)
+        # Archive the dead character (nobody is in the body by now, so
+        # the archive has nobody to disconnect)
         character.archive_character(reason="death")
         if character.db.death_cause is None:
             # Corpse construction usually records the cause; fall back to

@@ -196,12 +196,24 @@ What follows from the rule, none of it put to the owner:
   said about a change, since the death notice has just said it. A new
   menu would close the open one, and closing a menu on an account with
   no living sleeve disconnects the connection that was using it
-  (Abandonment, §2). A menu that does not turn is replaced as before: a
-  staff account's menu for a body that belongs to another account.
+  (Abandonment, §2). A menu that does not turn is replaced as before,
+  and the connection that was using it is disconnected as before
+  ("Sleeve decantation incomplete. Please reconnect to try again."): a
+  staff account's own menu when a body that belongs to another account
+  dies under it. So a death can still cut a connection off there.
 - **A connection that is in another body** (staff, who may hold two
-  living sleeves) is left in it, at a death and at the end of the menu.
-  The exception is the connection that typed the last answer: it wakes
-  in the new sleeve, as it did before.
+  living sleeves) is left in that body, at a death and at the end of the
+  menu. It is not left out of the menu, which sits on the account: until
+  the menu ends, that connection reads its screens and its lines are
+  answered by it. If it types the last answer it wakes in the new
+  sleeve, as the connection that typed always did, and leaves the other
+  body.
+- **A connection that does not wake.** If waking the connection that
+  typed fails, the others are woken all the same, and the menu ends as
+  it does when a later step fails ("When the last step fails"); that
+  connection alone is told "Reconnect to wake in it." If one of the
+  others fails to wake, nothing is said, it stays out of character until
+  its next login, and the decant is not reported as failed.
 - **How the second connection wakes.** It joins the first the way a
   second login joins a character in play. Evennia tells the one that
   joins "Sharing NAME with another of your sessions." and the one

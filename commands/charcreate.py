@@ -868,20 +868,37 @@ def _wake_in(caller: Any, char: Any) -> None:
     - The connection that typed is woken even from another body, as it
       was before: Evennia takes it out of that one. Only staff can hold
       a second living sleeve.
-    - Any other connection that is in a body is left in it.
+    - Any other connection that is in a body is left in that body. It
+      was not left out of the menu: the menu sits on the account, so
+      until it ends that connection reads its screens too and its lines
+      are answered by it.
 
     The second connection to wake joins the first the way a second login
     joins a character in play: Evennia tells both that the sleeve is
     shared, and `at_post_puppet` shows the room.
+
+    If waking the connection that typed fails, the others are woken all
+    the same and the failure is raised, as it was when that connection
+    was the only one woken. One of the others failing to wake stops
+    nothing: it is noted for staff, that connection stays out of
+    character until its next login, and the decant is not reported as
+    having failed.
     """
     typed = _menu_session(caller)
-    if typed is not None and caller.get_puppet(typed) != char:
-        caller.puppet_object(typed, char)
-    # By identity: sessions compare equal by address, and two windows
-    # from one place are two connections.
-    for session in caller.sessions.all():
-        if session is not typed and caller.get_puppet(session) is None:
-            caller.puppet_object(session, char)
+    try:
+        if typed is not None and caller.get_puppet(typed) != char:
+            caller.puppet_object(typed, char)
+    finally:
+        # By identity: sessions compare equal by address, and two windows
+        # from one place are two connections.
+        for session in caller.sessions.all():
+            if session is not typed and caller.get_puppet(session) is None:
+                try:
+                    caller.puppet_object(session, char)
+                except Exception as e:  # noqa: BLE001 — must not stop the others
+                    from world.combat.debug import get_splattercast
+                    get_splattercast().msg(
+                        f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
 
 
 def already_decanted(caller, raw_string, **kwargs):
@@ -901,7 +918,9 @@ def already_decanted(caller, raw_string, **kwargs):
     with a living sleeve on the account `_charcreate_exit_callback`
     leaves the session connected.
 
-    Every connection that is at the menu is woken (`_wake_in`).
+    With one living sleeve, every connection that is at the menu is
+    woken in it (`_wake_in`). With several, they are shown the list and
+    nobody is woken.
     """
     sleeves = caller.active_sleeves
     session = _menu_session(caller)
@@ -922,7 +941,8 @@ def already_decanted(caller, raw_string, **kwargs):
     try:
         _wake_in(caller, char)
     except Exception as e:  # noqa: BLE001 — they keep the sleeve either way
-        caller.msg("|yReconnect to wake in it.|n")
+        # The connection that typed is the one that did not wake.
+        caller.msg("|yReconnect to wake in it.|n", session=session)
         from world.combat.debug import get_splattercast
         get_splattercast().msg(f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
     return None
@@ -1117,15 +1137,21 @@ def start_the_respawn_menu_after_a_death(account: Any, old_character: Any) -> No
     sat at it while another played the sleeve (#3986 is how that comes
     about). Starting a new menu would close that one, and closing a menu
     on an account with no living sleeve disconnects the connection that
-    was using it (`_charcreate_exit_callback`). A death disconnects
-    nobody (#3988), so the open menu becomes the respawn menu for the
-    body that died, as it does for any sleeve archived since it opened
-    (`_turned_to_the_latest_archive`), and every connection is shown it.
-    Nothing is said about a change: the death notice has just said it.
+    was using it (`_charcreate_exit_callback`). A death is not to cut a
+    player's window off (#3988), so the open menu becomes the respawn
+    menu for the body that died, as it does for any sleeve archived
+    since it opened (`_turned_to_the_latest_archive`), and every
+    connection is shown it. Nothing is said about a change: the death
+    notice has just said it.
 
-    A menu that does not turn is replaced as before: one that is not the
-    character menu, and the menu of a staff account for a body that
-    belongs to another account (the death is owed to the owner).
+    A menu that does not turn is replaced as before, and where it was a
+    character menu the connection that was using it is disconnected as
+    before. That is the menu of a staff account when the body that died
+    under it belongs to another account (the death is owed to the
+    owner, so nothing on the staff account names it), and a menu that is
+    already the respawn menu for this same body (the body would have to
+    be unarchived by hand to die again). A menu on the account that is
+    not the character menu is replaced too.
     """
     menu = account.ndb._evmenu
     if (isinstance(menu, CharCreateEvMenu)

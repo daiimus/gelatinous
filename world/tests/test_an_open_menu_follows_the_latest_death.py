@@ -151,6 +151,7 @@ class _Stage(EvenniaTest):
     def connect(self):
         session = Mock()
         session.protocol_flags = {}          # the menu reads the screen width
+        session.puppet = None                # in no body, as at a menu
         self.connected.append(session)
         return session
 
