@@ -588,8 +588,69 @@ class EveryConnectionAtTheMenuIsWoken(_RespawnDoor):
         self.assertEqual([earlier.puppet, later.puppet], [None, None])
         self.assertTrue(self.heard("Error creating character: boom"), self.seen)
         self.assertTrue(self.heard("A sleeve has already been decanted for you"))
+        # Said to each connection that is not in the sleeve: all three.
         self.assertEqual(len(told), 1, self.seen)
-        self.assertIsNone(told[0].kwargs.get("session"), "it was said to one connection")
+        self.assertEqual(told[0].kwargs.get("session"), [earlier, self.session, later])
+
+    def _told_to_reconnect(self):
+        return [c.kwargs.get("session") for c in self.account.msg.call_args_list
+                if "Reconnect to wake" in str(c.args[0] if c.args else "")]
+
+    def test_reconnect_is_not_said_to_a_connection_that_is_playing_the_sleeve(self):
+        # The sleeve was made elsewhere and another connection is in it
+        # already (#3986). The one at the menu types, and does not wake.
+        body = self.living_sleeve()
+
+        def wake(session, sleeve):
+            raise RuntimeError("boom")
+
+        playing, later, connected = self._three_connections(wake)
+        playing.puppet = body
+        with connected:
+            self.assertIsNone(charcreate.already_decanted(self.account, ""))
+            told = self._told_to_reconnect()
+        self.assertEqual(told, [[self.session, later]])
+
+    def test_a_wake_that_fails_once_the_connection_is_in_the_sleeve(self):
+        # `puppet_object` puts the connection in the body and then calls
+        # the hook that looks at the room. If that hook fails, the one
+        # that typed is in the sleeve: it is not told to reconnect, and
+        # the others, who were not tried, are.
+        body = self.living_sleeve()
+
+        def wake(session, sleeve):
+            _put_in(session, sleeve)
+            raise RuntimeError("boom")
+
+        earlier, later, connected = self._three_connections(wake)
+        with connected:
+            self.assertIsNone(charcreate.already_decanted(self.account, ""))
+            told = self._told_to_reconnect()
+        self.assertEqual(self.session.puppet, body)
+        self.puppet.assert_called_once_with(self.session, body)
+        self.assertEqual(told, [[earlier, later]])
+
+    def test_through_a_decant_the_closing_step_then_wakes_the_others(self):
+        # The same failure met by a step that decants: the closing step
+        # skips the one that is in the sleeve and wakes the rest.
+        self.pick()
+        tries = []
+
+        def wake(session, sleeve):
+            tries.append(session)
+            _put_in(session, sleeve)
+            if len(tries) == 1:
+                raise RuntimeError("boom")
+
+        earlier, later, connected = self._three_connections(wake)
+        with connected:
+            self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+            told = self._told_to_reconnect()
+        body = ObjectDB.objects.get(db_key="Ilse Varga I")
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(self.session, body), mock.call(earlier, body),
+                          mock.call(later, body)])
+        self.assertEqual(told, [])
 
     def test_when_the_closing_step_wakes_it_the_others_follow(self):
         self.pick()

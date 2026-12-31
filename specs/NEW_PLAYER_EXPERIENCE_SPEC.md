@@ -210,17 +210,19 @@ What follows from the rule, none of it put to the owner:
   sleeve, as the connection that typed always did, and leaves the other
   body.
 - **A connection that does not wake.** The others follow the one that
-  typed: if it does not wake, neither do they. A failure in waking it
-  ends the menu as any failure after the sleeve is made does ("When the
-  last step fails"): the error is shown, the closing step tries once
-  more, and wakes them all if that works; if it fails again the account
-  is told "Reconnect to wake in it.", which is then true of every
-  connection. A refusal Evennia makes by message is said once and nobody
-  is woken. If one of the others fails to wake, the decant is not
-  reported as failed and that connection is told nothing: it is out of
-  character, where `ic` or its next login wakes it, or it is in the
-  sleeve without its look at the room (when the hook after the waking
-  failed). No ordinary cause of any of these is known.
+  typed: a failure in waking it is raised before any of them is tried.
+  It ends the menu as any failure after the sleeve is made does ("When
+  the last step fails"): the error is shown and the closing step tries
+  once more, skipping a connection that is in the sleeve by then, and
+  wakes the rest if that works. If the closing step's own try fails,
+  "Reconnect to wake in it." is said to each connection that is not in
+  the sleeve, and to no other. A refusal Evennia makes by message is
+  said once and nobody is woken. If one of the others fails to wake, the
+  decant is not reported as failed and that connection is told nothing:
+  it is out of character, where `ic <name>` or its next login wakes it,
+  or it is in the sleeve, possibly without its look at the room (when
+  the hook after the waking failed). No ordinary cause of any of these
+  is known.
 - **How the second connection wakes.** It joins the first the way a
   second login joins a character in play. Evennia tells the one that
   joins "Sharing NAME with another of your sessions." and the one
