@@ -28,8 +28,10 @@ What is pinned here:
   A player: no, in a sleeve or out of one. Staff: yes, both ways. Staff
   who have quelled, in a body, are answered by the lower of their own
   rank and the body's: in a body with no staff rank, no; in one that
-  carries staff rank (a sleeve made by a staff account does), yes. Out
-  of a body quelling does not apply.
+  carries staff rank, yes. (A sleeve has it only if it was given it:
+  the telnet menu, the website's cards and a respawn copy the account's
+  rank when the sleeve is made; the website's first-character form and
+  a later promotion do not.) Out of a body quelling does not apply.
 * **The out-of-character screen does not name `ic` to an account that
   does not have it**, and still does to staff.
 
@@ -218,9 +220,17 @@ class TheOutOfCharacterScreen(EvenniaTest):
         return patch.object(account.sessions, "all", return_value=[window])
 
     def screen(self, account, stock=False):
-        look = DefaultAccount.at_look if stock else type(account).at_look
+        """*stock*: Evennia's own `at_look` with Evennia's own template,
+        for the same account. (`DefaultAccount.at_look` alone would
+        format the game's template: it reads it off the account.)"""
         with self.connected(account):
-            return look(account, target=[self.char2], session=None)
+            if not stock:
+                return type(account).at_look(
+                    account, target=[self.char2], session=None)
+            with patch.object(type(account), "ooc_appearance_template",
+                              DefaultAccount.ooc_appearance_template):
+                return DefaultAccount.at_look(
+                    account, target=[self.char2], session=None)
 
     def names_of_ic(self):
         return (accounts._IC_HELP_LINES, accounts._STOCK_IC_IN_THE_HEADING)
@@ -243,16 +253,18 @@ class TheOutOfCharacterScreen(EvenniaTest):
 
     def test_the_rest_of_a_players_screen_is_as_it_was(self):
         """Evennia's own screen for the same account, less the two help
-        lines and the end of the heading, is the player's screen."""
-        expected = self.screen(self.account2, stock=True)
+        lines and the end of the heading, and less the two lines #3992
+        took out (`charcreate`, `chardelete`), is the player's screen."""
+        stock = self.screen(self.account2, stock=True)
+        self.assertIn("charcreate", stock, "harness: not Evennia's template")
+        self.assertIn("chardelete", stock, "harness: not Evennia's template")
+        expected = stock
         for named in self.names_of_ic():
             expected = expected.replace(named, "")
-        template_gap = DefaultAccount.ooc_appearance_template.format(
-            header="", sessions="", characters="", footer="")
-        self.assertIn("charcreate", template_gap, "harness: stock template")
         ours = self.screen(self.account2).split("\n")
         stock_lines = [line for line in expected.split("\n")
                        if "charcreate" not in line and "chardelete" not in line]
+        self.assertLess(len(stock_lines), len(expected.split("\n")))
         self.assertEqual(ours, stock_lines)
 
     def test_staff_are_still_shown_it(self):
