@@ -1375,8 +1375,10 @@ def _out_of_archived_sleeves(account: Any, connections: list) -> list:
     in the moment after a reload's hand-over: a beheading is completed
     by a delayed call, which a stopping Server does not pause; any
     other death is completed by its script, which is paused before the
-    hand-over. The player was then inside the archived body with no
-    respawn menu and nothing on screen, until they reconnected.
+    hand-over. (At a reset the hand-over comes before the scripts are
+    paused, so there any death can.) The player was then inside the
+    archived body with no respawn menu and nothing on screen, until
+    they reconnected.
 
     Owner, 2027-01-01, shown that case and what would change (after a
     restart, the game checks for a connection sitting in an archived
@@ -1392,13 +1394,18 @@ def _out_of_archived_sleeves(account: Any, connections: list) -> list:
     and whoever the sleeve belongs to: an archived sleeve is not woken,
     whichever door asks.
 
-    The body's own leaving hook runs. The room it stands in, Limbo, is
-    told the sleeve went vacant, as it was at the death. The hook then
-    takes the body off the grid, and it is put back where it stood:
-    every archived body is kept in Limbo.
+    The body's own leaving hook runs. The room it stands in is told
+    the sleeve went vacant, as it was at the death. The hook then takes
+    the body off the grid. A body that stood in Limbo is put back
+    there: that is where a death leaves an archived body, and where the
+    return of an essential NPC looks for one. A body that stood
+    anywhere else is left off the grid, as the hook left it.
 
     A window that cannot be taken out is logged, and the account's
-    other windows are still tried.
+    other windows are still taken out. No menu is opened for an account
+    while one of its windows still reads as in a body, so those other
+    windows are then in no body with nothing on screen, until they
+    reconnect.
     """
     from evennia.utils import logger
 
@@ -1416,7 +1423,8 @@ def _out_of_archived_sleeves(account: Any, connections: list) -> list:
                 f"taken out of an archived sleeve (#{body.id}) after the "
                 f"restart (#4015).")
             continue
-        if stood is not None and body.location is None:
+        if (stood is not None and body.location is None
+                and stood == get_start_location()):
             body.location = stood
         taken_out.append(connection)
         logger.log_info(

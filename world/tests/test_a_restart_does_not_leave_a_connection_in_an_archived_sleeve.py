@@ -23,9 +23,10 @@ behaviour?": "Yes."
 
 The rig is what duplicated it. Evennia's real Portal-side session handler
 runs beside its real Server-side one. What the Server's own code sends
-the Portal here is a login and the syncs (`SLOGIN`, `SSYNC`; a test
-checks it sends nothing else), and each is delivered to the Portal
-handler the way server/portal/amp_server.py delivers it. A new Server is given the
+the Portal here is a login and the syncs (`SLOGIN`, `SSYNC`; the rig
+checks, each time a new Server has come up, that nothing else was
+sent), and each is delivered to the Portal handler the way
+server/portal/amp_server.py delivers it. A new Server is given the
 Portal handler's own records, as `PSYNC` gives them, before the game's
 step after a start runs. The login is the game's own and is not in test
 mode, so the Portal is told of it. The death is the game's own last step
@@ -162,7 +163,7 @@ class _Rig(EvenniaTest):
         script._handle_corpse_creation_and_transition(body)
         self.assertTrue(body.is_archived, "harness: the death did not archive")
 
-    def a_new_server_comes_up(self):
+    def a_new_server_comes_up(self, before_the_step=None):
         """Memory is gone and the database is as it was. The new Server
         is given the Portal's own records; then the game's step after a
         start runs. Returns what that step returns."""
@@ -184,7 +185,13 @@ class _Rig(EvenniaTest):
         handler.update(kept)
         self.sent.reset_mock()
         self.room_told.reset_mock()
-        return charcreate.place_connections_after_a_restart()
+        if before_the_step is not None:
+            before_the_step()
+        placed = charcreate.place_connections_after_a_restart()
+        self.assertLessEqual(
+            set(self.wire), {amp.SLOGIN, amp.SSYNC},
+            "harness: the Server sent the Portal something the rig drops")
+        return placed
 
     def window(self, sessid=80):
         return evennia.SESSION_HANDLER.session_from_sessid(sessid)
@@ -224,8 +231,6 @@ class WhatTheFixRestsOn(_Rig):
         # The game itself has taken the player out and opened the menu.
         self.assertIsNone(self.window().puppet)
         self.assertIsNotNone(self.player.ndb._evmenu)
-        # All the rig has had to deliver: a login and a sync.
-        self.assertEqual(set(self.wire), {amp.SLOGIN, amp.SSYNC})
 
     def test_control_a_reload_with_nobody_dead_changes_nothing(self):
         self.log_in()
@@ -289,14 +294,25 @@ class APlayerPutBackInTheirDeadBody(_Rig):
         evennia.SESSION_HANDLER.data_in(self.window(), text=(("1",), {}))
         self.assertEqual(self.times_shown(CONFIRM), 1, self.shown())
 
-    def test_the_body_is_kept_where_the_archive_put_it(self):
+    def test_a_body_that_stood_in_limbo_stays_there(self):
         """The leaving hook takes a body off the grid and tells its
-        room; an archived body is put back, in Limbo."""
+        room; a body that stood in Limbo is put back."""
         self.after_a_death_the_restart_did_not_know_of()
+        self.assertEqual(self.limbo, charcreate.get_start_location())
         self.assertEqual(self.sleeve.location, self.limbo)
         self.assertEqual(self.room_told.call_count, 1)
         self.assertEqual(self.room_told.call_args.args[0], self.limbo)
         self.assertIn("goes still", self.room_told.call_args.args[1])
+
+    def test_a_body_that_stood_anywhere_else_is_left_off_the_grid(self):
+        """As the leaving hook leaves any body nobody is in."""
+        self.log_in()
+        self.hand_over()
+        self.dies()
+        self.sleeve.location = self.room1        # moved there by staff, say
+        self.assertEqual(self.a_new_server_comes_up(), (1, 0))
+        self.assertIsNone(self.window().puppet)
+        self.assertIsNone(self.sleeve.location)
 
     def test_one_who_has_respawned_since_is_woken_in_the_new_sleeve(self):
         """The likeliest case of a Server that died some time after a
@@ -454,28 +470,25 @@ class OneWindowFailing(_Rig):
 class OneAccountFailing(_Rig):
 
     def test_it_is_logged_and_the_next_account_is_still_seen_to(self):
-        theirs = self.a_sleeve("Wilhelmina Brandt I", self.staff)
+        """Staff's connection comes back in a body that cannot be read
+        (one that has been deleted, say)."""
         self.log_in(self.staff, sessid=90)
         self.log_in(self.player, sessid=80)
         self.hand_over()
-        self.dies(theirs)
-        self.dies(self.sleeve)
-        real = type(self.player).unpuppet_object
-        failed = []
+        self.dies()
+        broken = mock.Mock()
+        type(broken).is_archived = mock.PropertyMock(
+            side_effect=RuntimeError("it failed"))
 
-        def fails_for_staff(account, session):
-            if account == self.staff:
-                failed.append(account)
-                raise RuntimeError("it failed")
-            return real(account, session)
+        def staff_are_in_it():
+            self.window(90).puppet = broken
 
-        with mock.patch.object(type(self.player), "unpuppet_object",
-                               fails_for_staff), \
-                mock.patch("evennia.utils.logger.log_trace") as logged:
-            placed = self.a_new_server_comes_up()
-        self.assertEqual(failed, [self.staff])
+        with mock.patch("evennia.utils.logger.log_trace") as logged:
+            placed = self.a_new_server_comes_up(before_the_step=staff_are_in_it)
+        self.window(90).puppet = None
         self.assertTrue(any(
             call.args and f"#{self.staff.id}" in call.args[0]
+            and "was not placed" in call.args[0]
             for call in logged.call_args_list), logged.call_args_list)
         self.assertEqual(placed, (1, 0))
         self.assertIsNone(self.window(80).puppet)

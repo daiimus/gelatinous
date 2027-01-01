@@ -336,7 +336,8 @@ time after the death, whether or not the player has respawned since; and
 for a beheading that finishes in the moment after a reload's hand-over (a
 beheading is completed by a delayed call, which a stopping Server does
 not pause; any other death is completed by its script, which is paused
-before the hand-over). The refusal of archived sleeves (#3990) is not
+before the hand-over; at a reset the hand-over comes first, so there any
+death can). The refusal of archived sleeves (#3990) is not
 asked by Evennia's restore. Owner, 2027-01-01, shown that case and what
 would change (after a restart, the game checks for a connection sitting
 in an archived body, takes it out, and opens the respawn menu as a login
@@ -347,11 +348,15 @@ player who has not respawned gets the respawn choice, and one who has is
 woken in their living sleeve. Staff are taken out too and, as the step
 leaves staff where they are, get no menu; they are shown the
 out-of-character screen. Neither the player who has respawned nor staff
-was spelled out to him. The body's own leaving hook runs: Limbo is told
-the sleeve went vacant, as it was at the death, and the body is put back
-where it stood, since every archived body is kept in Limbo. A window that
-cannot be taken out is logged and the account's other windows are still
-tried.
+was spelled out to him. The body's own leaving hook runs: its room is
+told the sleeve went vacant, as it was at the death, and the hook takes
+the body off the grid. A body that stood in Limbo is put back there
+(where a death leaves an archived body, and where the return of an
+essential NPC looks for one); one that stood anywhere else is left off
+the grid. A window that cannot be taken out is logged and the account's
+other windows are still taken out; no menu is opened while one of its
+windows still reads as in a body, so those other windows are then in no
+body with nothing on screen, until they reconnect.
 
 **The rest is left as Evennia leaves it.** It is how stock Evennia
 restores connections after a Server that died or was stopped alone; the
