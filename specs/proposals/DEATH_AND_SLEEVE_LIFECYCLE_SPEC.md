@@ -175,9 +175,9 @@ the attribute and the tag in sync) are the canonical accessors.
 characters and its puppet lock names that account, so `Account.puppet_object`
 refuses it, for every account, staff included, with the line Evennia gives for
 a body an account may not enter ("You don't have permission to puppet
-'NAME'."). That is under every door that wakes a body: stock `ic <name>`, a
-login, the character menu. The out-of-character screen (`Account.at_look`,
-shown by stock `ooc` and by `look` while out of character) leaves archived
+'NAME'."). That is under every door that wakes a body: a login, the character
+menu, and `ic <name>`, which is staff's (#4000). The out-of-character screen
+(`Account.at_look`, shown by `ooc` and by `look` while out of character) leaves archived
 sleeves out, as a login does when it picks the sleeve to wake (#4005); when every sleeve on the
 list is archived it is shown as before, since stock Evennia answers an empty
 list with "You don't have a character yet. Use charcreate.". A sleeve that is
@@ -188,11 +188,12 @@ as `db.sleeve_played_last`, which is what a login follows for an account
 with several living sleeves (#4005). Stock `ic` notes whatever body it was asked for, refused or not,
 so after a refused `ic <archived sleeve>`, `ic` with no name is refused too
 until a living sleeve is named. `look <name>` while out of character still
-shows an archived sleeve's appearance. Whether players keep stock `ooc` and
-`ic` at all is not decided, nor what an account with no living sleeve is shown
-when it is out of character without the character menu. (After a restart of
-the Server an account in that state that has no `ooc` it may use is given
-the character menu: #4012, `NEW_PLAYER_EXPERIENCE_SPEC.md`.)
+shows an archived sleeve's appearance. `ooc` and `ic` are staff commands
+(#4000; the ruling is in `NEW_PLAYER_EXPERIENCE_SPEC.md`, step 3 of the menu).
+Not decided: what an account with no living sleeve is shown when it is out of
+character without the character menu. (After a restart of the Server a player
+in that state is given the character menu: #4012,
+`NEW_PLAYER_EXPERIENCE_SPEC.md`.)
 
 **Sleeve attributes (canonical list):**
 

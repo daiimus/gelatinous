@@ -91,9 +91,27 @@ system-to-player messaging should follow these rules.
    line stock Evennia has for an account with no character, which names
    `charcreate`). Stock `chardelete` deleted a
    player's own sleeve for good, living or archived, and stock
-   `charcreate` made a body with none of what this step gives one. Stock
-   `ooc` and `ic` are still there; whether players keep them is not
-   decided.
+   `charcreate` made a body with none of what this step gives one.
+
+   **`ooc` and `ic` are staff commands** (#4000). They are Evennia's own
+   commands under a staff lock (`CmdOOC` and `CmdIC` in
+   `commands/CmdAdmin.py`, `cmd:perm(Builder)`), with their stock
+   aliases `unpuppet` and `puppet`. A player has one sleeve: logging in
+   wakes it and `quit` leaves it. Owner, 2027-01-01, shown a player
+   typing `ooc` (the sleeve leaves the room at once, as on `quit`, and
+   the player sits at an out-of-character screen) and `ic` (which puts
+   them back), with the recommendation that both are taken away from
+   players and kept for staff: "You may." Staff who have quelled are
+   answered by the lower of their own permission and their character's,
+   as for any other staff command. The out-of-character screen does not
+   name `ic` or `ooc` to an account that does not have them
+   (`Account.at_look`).
+
+   Not decided: what a player whose account holds two living sleeves
+   gets at login. The game makes no second one (`MAX_NR_CHARACTERS` is
+   1, and this menu refuses one); only staff can give an account two.
+   Such a player is shown the list of them and has no command to pick
+   with.
 4. **Finalize** — the decant. Ordering is load-bearing; see §2.
 5. **First look** — the spawn room (`START_LOCATION`, secret settings)
    arrives as the payoff of "you open your eyes", *outside* the framed
@@ -823,7 +841,7 @@ capitalization only at genuine sentence starts, #1588).
 | Logout | — | "{Actor} goes still, eyes emptying to static; the vacant sleeve is quietly gone." (stow-away behavior preserved: `prelogout_location`, body off-grid) |
 
 **A connection that joins** a sleeve its account is already in (a second
-window: by logging in, by `ic` from out of character, or as the other
+window: by logging in, by staff's `ic` from out of character, or as the other
 windows wake at the end of the character menu) is shown the room, and that
 is all (#3996). The sleeve was awake: the connections already in it are not
 shown the room again, and the room is told nothing. Owner, 2026-12-31, shown a second window joining a

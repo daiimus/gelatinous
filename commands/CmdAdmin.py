@@ -1,4 +1,6 @@
 from evennia import Command
+from evennia.commands.default.account import CmdIC as _StockIC
+from evennia.commands.default.account import CmdOOC as _StockOOC
 from evennia.utils.search import search_object
 from commands._identity_targeting import resolve_admin_target
 from world.combat.debug import get_splattercast
@@ -22,6 +24,46 @@ def _severity_rank(condition):
         return float(value)
     return {"minor": 1.0, "moderate": 5.0,
             "severe": 7.0, "critical": 10.0}.get(str(value).lower(), 0.0)
+
+
+#: Who may go out of character and step into a body: staff. The command
+#: parser asks it of the character when the account is in one, and of
+#: the account when it is in none. Staff who have quelled are answered
+#: by the lower of their own permission and their character's, so in an
+#: ordinary character they are answered as a player, as for any other
+#: staff command.
+STAFF_ONLY_LOCK = "cmd:perm(Builder)"
+
+
+class CmdIC(_StockIC):
+    """
+    step into a body (staff)
+
+    Usage:
+      ic <character>
+      ic
+
+    Evennia's own command, for staff only (#4000). A player has one
+    sleeve: logging in wakes it and `quit` leaves it. Owner, 2027-01-01,
+    shown a player typing `ooc` and `ic`, with the recommendation that
+    both are taken away from players and kept for staff: "You may."
+    """
+
+    locks = STAFF_ONLY_LOCK
+
+
+class CmdOOC(_StockOOC):
+    """
+    step out of the body you are in (staff)
+
+    Usage:
+      ooc
+
+    Evennia's own command, for staff only (#4000). It takes the body
+    off the grid at once, as `quit` does. See `CmdIC` for the ruling.
+    """
+
+    locks = STAFF_ONLY_LOCK
 
 
 class CmdHeal(Command):

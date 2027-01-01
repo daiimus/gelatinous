@@ -34,10 +34,11 @@ what a connection was sent is read from.
 import evennia
 from django.test import override_settings
 from evennia import create_object
-from evennia.commands.default.account import CmdIC, CmdOOC, CmdOOCLook
+from evennia.commands.default.account import CmdOOCLook
 from evennia.server.serversession import ServerSession
 from evennia.utils.test_resources import EvenniaTest
 
+from commands.CmdAdmin import CmdIC, CmdOOC
 from typeclasses.characters import Character
 from world.insurance import void_policy
 
