@@ -12,10 +12,11 @@ Flow:
 from evennia import create_object
 from evennia.utils.evmenu import EvMenu
 from django.conf import settings
+import functools
 import random
 import time
 import re
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from world import gametime
 from world.insurance import envelope_line
@@ -800,6 +801,28 @@ def _charcreate_exit_callback(caller, menu):
             reason="|ySleeve decantation incomplete. Please reconnect to try again.|n")
 
 
+def one_decant_at_a_time(step: Callable) -> Callable:
+    """
+    Run a menu step that decants under the account's decant lock (#4002).
+
+    Such a step asks whether the account has its sleeve already
+    (`_has_its_sleeve_already`) and then builds one. The menu runs on
+    the game's own thread and the website on threads beside it, so a
+    submit on the website could land between the question and the build,
+    and each door made a sleeve. Under the lock the step waits for a
+    submit that is in progress and then finds its sleeve there; a submit
+    that arrives during the step waits for the step. See
+    `Account.decant_lock`.
+
+    The step keeps its name, which is how the menu finds it.
+    """
+    @functools.wraps(step)
+    def under_the_lock(caller, raw_string, **kwargs):
+        with caller.decant_lock:
+            return step(caller, raw_string, **kwargs)
+    return under_the_lock
+
+
 def _has_its_sleeve_already(caller):
     """
     True when the account has a living sleeve and no decant left to make.
@@ -1393,6 +1416,7 @@ Selected: |c{template['first_name']} {template['last_name']}|n ({sex_label})
     return text, options
 
 
+@one_decant_at_a_time
 def respawn_finalize_template(caller, raw_string, **kwargs):
     """Create character from template and finalize respawn."""
     
@@ -1495,6 +1519,7 @@ __________________________________________________________________
         return already_decanted(caller, "")
 
 
+@one_decant_at_a_time
 def respawn_flash_clone(caller, raw_string, **kwargs):
     """Create flash clone and finalize respawn."""
 
@@ -2167,6 +2192,7 @@ Create this character?
     return text, options
 
 
+@one_decant_at_a_time
 def first_char_finalize(caller, raw_string, **kwargs):
     """Create the character and enter game."""
     

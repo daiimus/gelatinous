@@ -8,6 +8,8 @@ creation commands.
 
 """
 
+from contextlib import nullcontext
+
 from evennia.objects.objects import DefaultCharacter
 from evennia.typeclasses.attributes import AttributeProperty
 from world.combat.debug import get_splattercast
@@ -139,6 +141,25 @@ class Character(
         AppearanceMixin: Longdesc system, appearance rendering, pronoun resolution.
     """
     
+    @classmethod
+    def create(cls, key, account=None, caller=None, method="create",
+               **kwargs):
+        """
+        Make a character: for an account, one at a time (#4002).
+
+        Evennia's `create` asks the account whether it has a slot free,
+        builds the body, and only then puts it on the account's list.
+        Under the account's decant lock a second call for that account
+        cannot ask until the first body is on the list. Every door that
+        makes a sleeve ends here; see `Account.decant_lock`.
+
+        A character made for no account (an NPC) takes no lock.
+        """
+        lock = account.decant_lock if account is not None else nullcontext()
+        with lock:
+            return super().create(key, account=account, caller=caller,
+                                  method=method, **kwargs)
+
     # G.R.I.M. Attributes
     # Grit, Resonance, Intellect, Motorics
     grit = AttributeProperty(1, category='stat', autocreate=True)

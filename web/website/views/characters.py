@@ -202,9 +202,24 @@ class CharacterCreateView(EvenniaCharacterCreateView):
         return render(request, 'website/character_respawn_create.html', context)
     
     def post(self, request, *args, **kwargs):
-        """Handle both respawn and first character creation."""
+        """
+        Handle both respawn and first character creation, one submit at
+        a time for the account (#4002).
+
+        Each request is answered on a thread of its own, so two submits
+        of one page (a double click) used to run side by side: both
+        asked whether the account had its sleeve before either had built
+        one, and both built. Under the account's decant lock the second
+        waits for the first to finish, and is then answered as a late
+        submit is: by `already_decanted`, or by the form's own limit
+        check. See `Account.decant_lock`.
+        """
         account = request.user
-        
+        with account.decant_lock:
+            return self._submit(request, account, *args, **kwargs)
+
+    def _submit(self, request, account, *args, **kwargs):
+        """What `post` does under the account's decant lock."""
         # Check if this is a respawn submission
         if 'sleeve_choice' in request.POST:
             return self.handle_respawn_submission(request, account)

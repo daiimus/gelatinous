@@ -22,7 +22,14 @@ several more options for customizing the Guest account system.
 
 """
 
+import threading
+
 from evennia.accounts.accounts import DefaultAccount, DefaultGuest
+
+#: The lock each account's decants are made under (`Account.decant_lock`),
+#: by account id. One is added the first time an account is asked for
+#: its lock, and kept for as long as the server runs.
+_DECANT_LOCKS: dict = {}
 
 
 #: What stock Evennia's out-of-character screen says to an account with
@@ -202,6 +209,38 @@ class Account(DefaultAccount):
     def archived_sleeves(self):
         """This account's archived sleeves (tag-indexed, one query)."""
         return self._sleeves_split()[1]
+
+    @property
+    def decant_lock(self) -> "threading.RLock":
+        """
+        The lock a decant for this account is made under (#4002).
+
+        An account may hold one living sleeve. Every door that makes one
+        asks whether the account already has one and then builds the
+        body, and the body is on the account's list only when it is
+        built. The website answers each request on a thread of its own,
+        beside the game, so two decants could both be told "no" before
+        either body was on the list: two submits of one page (a double
+        click), or a page and the character menu. Each then made a
+        sleeve.
+
+        Under this lock the second waits for the first, and then reads
+        what a late one reads: "A sleeve has already been decanted for
+        you".
+
+        It is held:
+
+        - by each door, around its question and its build: the website's
+          `CharacterCreateView.post`, and the menu's steps that decant
+          (`one_decant_at_a_time` in commands/charcreate.py);
+        - by `Character.create` beneath them all, where Evennia asks
+          about the free slot and builds.
+
+        The thread that holds it may take it again, so a door keeps it
+        across the call beneath. One lock for each account: another
+        account's decant does not wait on it.
+        """
+        return _DECANT_LOCKS.setdefault(self.id, threading.RLock())
 
     def check_available_slots(self, **kwargs):
         """

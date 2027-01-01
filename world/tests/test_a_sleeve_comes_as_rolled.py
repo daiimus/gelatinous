@@ -10,6 +10,8 @@ produced a sleeve named from one bank whose sex said the other.
 Owner ruling A: telnet matches the web. The confirm node shows the rolled
 sex and offers only decant/back; finalize reads `template['sex']`.
 """
+import threading
+
 from evennia.utils.test_resources import EvenniaTest
 
 from commands import charcreate
@@ -20,7 +22,8 @@ class _Caller:
     node asks an account first (#3932): a free slot, no living sleeve,
     one connected session. `_evmenu` is None because a real ndb reads
     None for a name nobody set, and the nodes ask it which connection
-    answered the menu (#3958)."""
+    answered the menu (#3958). `decant_lock` is the lock a step that
+    decants runs under (#4002)."""
     class _NDB:
         def __init__(self):
             self.charcreate_data = {}
@@ -32,6 +35,7 @@ class _Caller:
     def __init__(self):
         self.ndb = _Caller._NDB(); self.seen = []
         self.sessions = _Caller._Sessions()
+        self.decant_lock = threading.RLock()
     def msg(self, text=None, **kw):
         if text is not None: self.seen.append(text)
     def check_available_slots(self, **kw):
