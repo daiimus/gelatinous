@@ -297,13 +297,27 @@ What follows from the rule, none of it put to the owner:
   the sleeve, and to no other. A refusal Evennia makes by message is
   said once and nobody is woken. If one of the others fails to wake, the
   decant is not reported as failed, and the failure is noted for staff.
-  That connection is either out of character, and is told "Reconnect to
-  wake in it." (#4004): its next login wakes it. Or it is in the sleeve,
-  possibly without its look at the room (when the hook after the waking
-  failed), and is told nothing. Owner, 2026-12-31, shown a second window
-  that fails to wake at the end of the menu and is told nothing, with
-  the recommendation that it is told to reconnect: "Your recommmendation
-  is fine". No ordinary cause of any of these is known.
+  That connection is then one of two things. Not in the sleeve: it is
+  told "Reconnect to wake in it." (#4004). A login wakes an account in
+  its living sleeve, and with several (staff) in the one played last,
+  which is this sleeve once the connection that typed has woken in it
+  ("Several living sleeves"); if whatever failed the waking lasts, the
+  login fails the same way. Or in the sleeve, possibly without its look
+  at the room (when the hook after the waking failed): it is told
+  nothing. By then it has read the decant's banner and, as a rule,
+  Evennia's "Sharing NAME with another of your sessions.", which Evennia
+  sends before the steps that can fail; the connections in the sleeve
+  have read "NAME is now shared from another of your sessions." for it.
+  Owner, 2026-12-31, shown four cases with a recommendation for each; the
+  fourth was a second window that fails to wake at the end of the menu
+  and is told nothing, recommended to be told to reconnect. His answer to
+  the four: "Your recommmendation is fine but situation 3 should never
+  occur, no?" (Situation 3 was an account with two living sleeves.)
+  Not covered: the line is said again to a connection that fails again
+  when a later step of the same decant fails and the closing step
+  retries; and a connection Evennia refuses by message, with nothing
+  raised, is told nothing more. No ordinary cause of any of these is
+  known.
 - **How the second connection wakes.** It joins the first the way a
   second login joins a character in play (§5, "A connection that
   joins"): Evennia tells the one that joins "Sharing NAME with another

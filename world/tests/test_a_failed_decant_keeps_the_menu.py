@@ -595,6 +595,23 @@ class EveryConnectionAtTheMenuIsWoken(_RespawnDoor):
                 self.assertEqual(self._told_to_reconnect(), [failing[0]])
                 self.account.msg.reset_mock()
 
+    def test_two_of_the_others_failing_are_each_told_once(self):
+        def wake(session, sleeve):
+            if session is not self.session:
+                raise RuntimeError("boom")
+            _put_in(session, sleeve)
+
+        earlier, later, connected = self._three_connections(wake)
+        body = self.living_sleeve()
+        with connected, mock.patch(
+                "world.combat.debug.get_splattercast") as staff_channel:
+            charcreate._wake_in(self.account, body)
+        self.assertEqual(self.session.puppet, body)
+        self.assertEqual([earlier.puppet, later.puppet], [None, None])
+        self.assertEqual(self._told_to_reconnect(), [earlier, later])
+        self.assertEqual(self.seen, ["|yReconnect to wake in it.|n"] * 2)
+        self.assertEqual(len(staff_channel.return_value.msg.call_args_list), 2)
+
     def test_control_when_every_connection_wakes_nobody_is_told(self):
         earlier, later, connected = self._three_connections(_put_in)
         body = self.living_sleeve()

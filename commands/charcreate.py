@@ -922,13 +922,41 @@ def _wake_in(caller: Any, char: Any) -> None:
     and is not reported as failed; the failure is noted for staff, and
     that connection is left as Evennia left it:
 
-    - out of character. It is told to reconnect (`MSG_RECONNECT_TO_WAKE`,
-      #4004), and its next login wakes it. Owner, 2026-12-31, shown a
-      second window that fails to wake at the end of the menu and is
-      told nothing, with the recommendation that it is told to
-      reconnect: "Your recommmendation is fine";
+    - not in the sleeve. It is told to reconnect
+      (`MSG_RECONNECT_TO_WAKE`, #4004). A login wakes an account in its
+      living sleeve, and with several (staff) in the one it played last,
+      which is this sleeve once the connection that typed has woken in
+      it (#4005). If whatever failed the waking lasts, the login fails
+      the same way;
     - or in the sleeve, possibly without its look at the room, when it
       was the hook after the waking that failed. It is told nothing.
+
+    What that connection has read by then: the decant's banner, and as
+    a rule Evennia's "Sharing NAME with another of your sessions.",
+    which `puppet_object` sends before the steps that can fail. The
+    connections in the sleeve have read "NAME is now shared from another
+    of your sessions." for it. Those two lines are Evennia's and are not
+    taken back.
+
+    Owner, 2026-12-31, shown four cases with a recommendation for each.
+    The fourth: a player has two windows at the character menu, the
+    second fails to wake at the end, and it is told nothing;
+    recommended, that it is told to reconnect. His answer to the four:
+    "Your recommmendation is fine but situation 3 should never occur,
+    no?" (Situation 3 was an account with two living sleeves, #4005.)
+
+    Not covered:
+
+    - the line can be said twice to one connection. If a later step of
+      the same decant fails after this returns, the closing step
+      (`already_decanted`) tries again every connection that is in no
+      body; one that fails again is told again, and one that wakes was
+      told to reconnect first. It takes two separate failures;
+    - a connection Evennia refuses by message, with nothing raised, is
+      told nothing more. The one way found to that, once the connection
+      that typed has woken, is the sleeve being archived from the
+      website while the others are woken; reconnecting would not wake
+      it then.
     """
     typed = _menu_session(caller)
     if typed is None:
