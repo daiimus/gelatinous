@@ -282,13 +282,16 @@ class APlayerWithALivingSleeveIsWoken(_Restarted):
         self.puppet.assert_called_once_with(window, body)
         self.assertNotEqual(body, newer)
 
-    def test_a_waking_that_is_refused_is_not_counted_and_the_window_is_told(self):
-        """Evennia refuses by message and returns."""
-        body, (window,) = self.stranded()
+    def test_a_waking_evennia_refuses_is_not_counted_and_is_not_answered(self):
+        """Evennia refuses by message and returns: it has told every
+        window of the account why. "Reconnect" would be false advice, a
+        reconnect being refused the same way, and the account's other
+        windows are not tried, as at the end of the menu (#4004)."""
+        body, (first, second) = self.stranded(windows=2)
         self.puppet.side_effect = None          # it puts nobody anywhere
         self.assertEqual(self.place(), (0, 0))
-        self.puppet.assert_called_once_with(window, body)
-        self.assertEqual(self.told_to_reconnect(), [window])
+        self.puppet.assert_called_once_with(first, body)
+        self.assertEqual(self.told_to_reconnect(), [])
 
     def test_one_window_failing_to_wake_does_not_stop_the_other(self):
         """As at the end of the menu (#4004): the one left out is told
@@ -316,10 +319,37 @@ class APlayerWithALivingSleeveIsWoken(_Restarted):
         self.place()
         self.assertEqual(seen, [True])
 
-    def test_a_player_who_typed_ooc_before_it_was_staffs_is_woken_too(self):
-        """They have no way back in once `ic` and `ooc` are staff's, and
-        the restart that makes them so finds them like this."""
-        body, (window,) = self.stranded()
+    def test_a_failure_in_the_telling_does_not_stop_the_other_window(self):
+        body, (first, second) = self.stranded(windows=2)
+
+        def wake(session, sleeve):
+            if session is first:
+                raise RuntimeError("boom")
+            session.puppet = sleeve
+
+        real = self.told.side_effect or self.told._mock_wraps
+
+        def tell(*args, **kwargs):
+            if args and args[0] == RECONNECT:
+                raise RuntimeError("the line could not be sent")
+            return real(*args, **kwargs)
+
+        self.puppet.side_effect = wake
+        self.told.side_effect = tell
+        with mock.patch("evennia.utils.logger.log_trace") as logged:
+            self.assertEqual(self.place(), (0, 1))
+        self.assertEqual(second.puppet, body)
+        self.assertEqual(logged.call_count, 2)
+
+    def test_a_player_who_was_out_of_character_with_no_menu_at_all(self):
+        """Not at a menu before the restart: they had typed `ooc` while
+        players still had it. Once it is staff's they have no command to
+        get back in, and the restart that makes it so finds them like
+        this."""
+        window = self.connect()
+        body = self.made_on_the_website()
+        self.assertIsNone(self.player.ndb._evmenu)
+        self.ooc_is("staff's")
         self.assertEqual(self.place(), (0, 1))
         self.puppet.assert_called_once_with(window, body)
 
@@ -377,9 +407,10 @@ class WhoElseIsLeftAlone(_Restarted):
         self.assertIs(self.player.ndb._evmenu, menu)
         self.assertEqual(self.sent(window), before)
 
-    def test_an_account_with_no_sleeve_and_a_connection_in_a_body(self):
-        """Not looked into: it has no sleeve to be in, so the body is
-        one it should not be in (#4015)."""
+    def test_an_account_with_no_sleeve_whose_only_connection_is_in_a_body(self):
+        """It has no connection in no body, so there is nobody to place.
+        (It has no sleeve to be in, so the body is one it should not be
+        in: #4015.)"""
         window = self.opens_the_first_character_menu()
         self.restart()
         window.puppet = self.char1
@@ -389,6 +420,10 @@ class WhoElseIsLeftAlone(_Restarted):
         self.assertEqual(self.sent(window), before)
 
     def test_an_account_with_no_sleeve_one_window_in_a_body_and_one_out(self):
+        """The rule for an account with no living sleeve: a menu is not
+        opened while one of its connections is in a body. The menu sits
+        on the account, and would take that connection's lines too. The
+        window that is out is left as it is (#4015)."""
         self.opens_the_first_character_menu()
         second = self.log_in()
         self.restart()

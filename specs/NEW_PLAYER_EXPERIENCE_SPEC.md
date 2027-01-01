@@ -193,18 +193,24 @@ menu, has a connection in no body, and has no `ooc` command it may use
   is gone; it was in memory too. (A reconnect with no restart keeps the
   answers, #3980.) Not when one of the account's connections is in a body.
 - **With a living sleeve** each of its connections that is in no body is
-  woken in the sleeve a login would wake it in. One that cannot be woken
-  is told "Reconnect to wake in it.", and the others are still tried.
+  woken in the sleeve a login would wake it in, as at the end of the menu
+  ("A connection that does not wake"): one whose waking raises is told
+  "Reconnect to wake in it." and the others are still tried; a waking
+  Evennia refuses by message is said once, by Evennia, and the others are
+  not tried. The room reads what it reads at any waking: that the body
+  stirs, or the decant scene when this is the sleeve's first waking (a
+  sleeve made on the website has not been woken yet).
 
 **Who is left as they are:** an account that may use `ooc`. It may be out
-of character because it chose to be, and it has `ic`. That holds with no
-living sleeve too: staff with no sleeve of their own are not put at the
-character menu by a restart.
+of character because it chose to be. That holds with no living sleeve too:
+staff with no sleeve of their own are not put at the character menu by a
+restart, nor given back one they were at.
 
-While `ooc` is open to every account, as stock Evennia has it, that is
-every account and nobody is placed. Where `ooc` is a staff command (#4000)
-players are placed and staff are left. A player who is out of character
-at the restart that makes it one is woken at that restart.
+Stock Evennia gives `ooc` to every account with the Player permission,
+which every account the game makes has: while that stands nobody is
+placed. Where `ooc` is a staff command (#4000) players are placed and
+staff are left. A player who is out of character at the restart that
+makes it one is woken at that restart.
 
 Owner, 2026-12-31, asked whether to build a small menu that wakes a player
 who is out of character: "I don't think a new menu makes sense. The game
@@ -220,10 +226,19 @@ with two living sleeves.)
 Not put to the owner: the waking of a player who has a living sleeve (the
 menu sat open while they made their sleeve on the website, "A menu left
 open while the sleeve is made elsewhere", and the restart took the menu
-that would have woken them at their next line); and that a player with no
+that would have woken them at their next line); that a player with no
 living sleeve who was not at a menu gets one (their sleeve was shelved on
 the website while they were out of character, or staff destroyed their
-last body). A login does the same for each.
+last body), as a login would give them; and that staff are not given back
+a menu they were at, which narrows his case to players.
+
+A line typed while the Server was starting is answered by the menu that
+comes back. At the respawn choice that menu offers three newly rolled
+sleeves, so a number typed for the old ones picks among the new; the
+confirmation that follows shows which. Each restart is in that way a new
+roll for a player at the respawn choice, as a reconnect after a restart
+already was (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Not decided,
+Re-rolling).
 
 Evennia calls the game's start hooks before it attaches the connections
 that were open again (`run_init_hooks`, then `portal_sessions_sync`, in
@@ -234,14 +249,16 @@ follows Evennia's restart notice.
 
 **What it can rely on.** After a reload or a reset Evennia puts each
 connection back in the body it was in: the Server hands the Portal that
-record as it stops. After any other start under a Portal that stayed up
-(the Server died, or was stopped alone) the Portal's record is as old as
-the last reload. A connection can then come back in no body though it was
-playing: it is placed like any other, and a woken player may read
-Evennia's "shared" lines for a sleeve nobody else is in. Or it can come
-back in a body it has left since, an archived sleeve among them: that is
-not looked for. 📋 UNBUILT (#4015), as is a death that completes in the
-second a reload takes to stop the Server.
+record as it stops. After a Server that died under a Portal that stayed
+up, the Portal's record is as old as the last reload. A connection can
+then come back in no body though it was playing: it is placed like any
+other. A woken player may then read Evennia's "shared" lines for a sleeve
+nobody else is in, and with two windows one of them may not be shown the
+room. Or a connection can come back in a body it has left since, an
+archived sleeve among them: that is not looked for, and another window of
+the same account that came back in no body is then left as it is.
+📋 UNBUILT (#4015), which lists what else such a start leaves, and a death
+that completes in the second a reload takes to stop the Server.
 
 ### Several living sleeves (#4005)
 

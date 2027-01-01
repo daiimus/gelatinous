@@ -93,8 +93,10 @@ def decanting(account):
       (#4006): a login (`Account._wake_or_decant`), the menu's way out
       for an account that has its sleeve already
       (`ended_because_the_sleeve_exists`, `_respawn_process_choice`,
-      `already_decanted`), and every waking itself
-      (`Account.puppet_object`, which `ic` reaches too).
+      `already_decanted`), every waking itself
+      (`Account.puppet_object`, which `ic` reaches too), and the
+      placing of connections after a restart
+      (`place_connections_after_a_restart`, #4012).
 
     The thread that holds it may take it again, so a door keeps it
     across the call beneath. One lock for each account: another
@@ -503,7 +505,8 @@ class Account(DefaultAccount):
         account does not have (#3992). An account is in that
         state only if its living sleeve was shelved on the website while
         it was out of character; what it should be shown then is not
-        decided.
+        decided. (After a restart of the Server such an account is
+        given the character menu, if it has no `ooc` it may use: #4012.)
         """
         from evennia.utils.utils import is_iter
         if target and is_iter(target):

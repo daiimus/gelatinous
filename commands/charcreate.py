@@ -877,10 +877,13 @@ def _menu_session(caller):
     return connected[0] if connected else None
 
 
-#: Said to a connection that a waking left out of the sleeve: by the
-#: closing step when its own try fails (`already_decanted`), and to one
-#: of the others that did not wake beside the connection that typed
-#: (`_wake_in`, #4004).
+#: Said to a connection that a waking left out of the sleeve because
+#: the waking raised: by the closing step when its own try fails
+#: (`already_decanted`), to one of the others that did not wake beside
+#: the connection that typed (`_wake_in`, #4004), and to one that a
+#: restart's placing could not wake (`place_connections_after_a_restart`,
+#: #4012). Not said of a waking Evennia refuses by message: it has said
+#: why, and reconnecting would be refused the same way.
 MSG_RECONNECT_TO_WAKE = "|yReconnect to wake in it.|n"
 
 
@@ -1307,15 +1310,28 @@ def _may_step_out_of_character(account: Any) -> bool:
     """
     Whether *account* has an `ooc` command that it may use.
 
-    An account that has goes out of character, and back in, when it
-    chooses (`ooc`, `ic`). An account that has not has no command for
-    either. Asked of the command itself, in the account's own command
-    set, and not of a rank: who has `ooc` is decided where the command's
-    lock is (#4000).
+    An account that has goes out of character when it chooses, and may
+    be found there because it chose to be. An account that has not did
+    not choose it. Asked of the command itself, in the account's own
+    command set, and not of a rank: who has `ooc` is decided where the
+    command's lock is (#4000).
     """
     commands = account.cmdset.current
     command = commands.get("ooc") if commands is not None else None
     return command is not None and bool(command.access(account, "cmd"))
+
+
+def _tell_it_to_reconnect(account: Any, connection: Any) -> None:
+    """Tell *connection* its waking failed. A failure in the telling is
+    logged and goes no further: the account's other windows are still
+    to be tried."""
+    from evennia.utils import logger
+    try:
+        account.msg(MSG_RECONNECT_TO_WAKE, session=connection)
+    except Exception:  # noqa: BLE001 — the other windows are still tried
+        logger.log_trace(
+            f"A connection of account #{account.id} could not be told to "
+            f"reconnect (#4012).")
 
 
 def place_connections_after_a_restart() -> tuple:
@@ -1357,22 +1373,25 @@ def place_connections_after_a_restart() -> tuple:
       when one of the account's connections is in a body;
     - with a living sleeve, each of its connections that is in no body
       is woken in the sleeve a login would wake it in
-      (`Account.sleeve_to_wake`). One that cannot be woken is told to
-      reconnect (`MSG_RECONNECT_TO_WAKE`), and the others are still
-      tried, as at the end of the menu (#4004). This second case was
-      not one of the owner's four. It is the same stranding: the player
-      had the menu open and made their sleeve on the website (#3986),
-      and the restart took the menu that would have woken them at
-      their next line; or they had typed `ooc` before it became a staff
-      command.
+      (`Account.sleeve_to_wake`), as at the end of the menu (`_wake_in`,
+      #4004): a connection whose waking raises is told to reconnect
+      (`MSG_RECONNECT_TO_WAKE`) and the others are still tried; a waking
+      Evennia refuses by message is said once, by Evennia, and the
+      others are not tried. This second case was not one of the owner's
+      four. It is the same stranding: the player had the menu open and
+      made their sleeve on the website (#3986), and the restart took
+      the menu that would have woken them at their next line; or they
+      had typed `ooc` before it became a staff command.
 
     **Who is left as they are.** An account that may use `ooc`: it may
-    be out of character because it chose to be, and it has `ic`. With
-    no living sleeve too: staff with no sleeve of their own are not put
-    at the character menu by a restart. While `ooc` is open to every
-    account, as stock Evennia has it, that is every account, and this
-    places nobody; where `ooc` is staff's (#4000), players are placed
-    and staff are left.
+    be out of character because it chose to be. With no living sleeve
+    too: staff with no sleeve of their own are not put at the character
+    menu by a restart, nor given back one they were at. (The owner's
+    case was a player at the menu; this narrowing was not put to him.)
+    Stock Evennia gives `ooc` to every account with the Player
+    permission, which every account the game makes has: while that
+    stands this places nobody. Where `ooc` is staff's (#4000), players
+    are placed and staff are left.
 
     Each account is asked under its decant lock (`decanting`), as a
     login is: the website may be building its sleeve at that moment. A
@@ -1384,13 +1403,15 @@ def place_connections_after_a_restart() -> tuple:
 
     **What it can rely on.** After a reload or a reset Evennia puts
     each connection back in the body it was in: the Server hands the
-    Portal that record as it stops. After any other start under a
-    Portal that stayed up (the Server died, or was stopped alone) the
-    Portal's record is as old as the last reload: a connection can come
-    back in no body though it was playing, or in a body it has left
-    since. The first is placed here like any other. The second is not
-    looked for: a connection Evennia has put back in a body it should
-    not be in, an archived sleeve among them, is left there (#4015).
+    Portal that record as it stops. After a Server that died under a
+    Portal that stayed up, the Portal's record is as old as the last
+    reload: a connection can come back in no body though it was
+    playing, or in a body it has left since. The first is placed here
+    like any other. The second is not looked for: a connection Evennia
+    has put back in a body it should not be in, an archived sleeve
+    among them, is left there, and so is another window of the same
+    account that came back in no body (#4015, which lists what else a
+    start of that kind leaves).
     """
     import evennia
     from evennia.utils import logger
@@ -1429,10 +1450,14 @@ def place_connections_after_a_restart() -> tuple:
                         logger.log_trace(
                             f"A connection of account #{account.id} was "
                             f"not woken after the restart (#4012).")
-                    if account.get_puppet(connection) == sleeve:
-                        woken += 1
-                    else:
-                        account.msg(MSG_RECONNECT_TO_WAKE, session=connection)
+                        _tell_it_to_reconnect(account, connection)
+                        continue
+                    if account.get_puppet(connection) != sleeve:
+                        # Evennia refused by message, and has told every
+                        # connection of the account why. The others
+                        # would be refused the same way.
+                        break
+                    woken += 1
         except Exception:  # noqa: BLE001 — one account must not stop the rest
             logger.log_trace(
                 f"Account #{account.id} was not placed after the restart "
