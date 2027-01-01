@@ -82,9 +82,11 @@ class TestOneDoorOntoTheLastCharacter(TestCase):
         import inspect
         from web.website.views import characters as web
 
-        # The part of a login that reads the account's sleeves (#4006),
-        # and the login calls that part.
+        # Where a login opens the character menu (#4006, #4012), and
+        # the login gets there.
         self.assertIn("respawn_candidate",
+                      inspect.getsource(Account.open_character_menu))
+        self.assertIn("self.open_character_menu(",
                       inspect.getsource(Account._wake_or_decant))
         self.assertIn("self._wake_or_decant(session)",
                       inspect.getsource(Account.at_post_login))

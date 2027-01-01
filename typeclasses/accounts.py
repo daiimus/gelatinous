@@ -616,6 +616,48 @@ class Account(DefaultAccount):
         with decanting(self):
             self._wake_or_decant(session)
 
+    def open_character_menu(self, archived_sleeves=None):
+        """
+        Open the character menu for this account, which has no living
+        sleeve: the respawn choice when a respawn is owed, the
+        first-character menu otherwise.
+
+        Asked by a login (`_wake_or_decant`), and after a reload for an
+        account that was at the menu when the game went down
+        (`reopen_menus_after_a_reload` in commands/charcreate.py, #4012).
+
+        Args:
+            archived_sleeves: The account's archived sleeves, when the
+                caller has read them already (`_sleeves_split`). Read
+                here otherwise.
+        """
+        if archived_sleeves is None:
+            archived_sleeves = self.archived_sleeves
+        # Import here to avoid circular imports
+        try:
+            from commands.charcreate import start_character_creation
+
+            # Restore last_character if it's missing but we have archived characters
+            # This handles cases where last_character was cleared or lost
+            if not self.db.last_character and archived_sleeves:
+                # Most recently archived sleeve (tag-indexed split above)
+                self.db.last_character = max(
+                    archived_sleeves,
+                    key=lambda c: c.db.archived_date or 0)
+
+            # Check if they have a last_character (from death or manual archival)
+            # If so, use respawn flow with flash clone + template options
+            # Validated, not read raw (#2615) — the same check the
+            # web respawn view makes, so the two doors cannot
+            # disagree about what is respawnable.
+            old_character = self.respawn_candidate()
+            is_respawn = old_character is not None
+
+            start_character_creation(self, is_respawn=is_respawn, old_character=old_character)
+        except ImportError:
+            # Graceful fallback if charcreate not available yet
+            self.msg("|rCharacter creation system not available. Please contact an admin.|n")
+
     def _wake_or_decant(self, session):
         """
         Put a connection that has just logged in where it belongs: at the
@@ -718,31 +760,7 @@ class Account(DefaultAccount):
 
         # CRITICAL: Only start character creation if there are ZERO active characters
         if not active_chars:
-            # No active characters - start character creation
-            # Import here to avoid circular imports
-            try:
-                from commands.charcreate import start_character_creation
-                
-                # Restore last_character if it's missing but we have archived characters
-                # This handles cases where last_character was cleared or lost
-                if not self.db.last_character and archived_sleeves:
-                    # Most recently archived sleeve (tag-indexed split above)
-                    self.db.last_character = max(
-                        archived_sleeves,
-                        key=lambda c: c.db.archived_date or 0)
-                
-                # Check if they have a last_character (from death or manual archival)
-                # If so, use respawn flow with flash clone + template options
-                # Validated, not read raw (#2615) — the same check the
-                # web respawn view makes, so the two doors cannot
-                # disagree about what is respawnable.
-                old_character = self.respawn_candidate()
-                is_respawn = old_character is not None
-                
-                start_character_creation(self, is_respawn=is_respawn, old_character=old_character)
-            except ImportError as e:
-                # Graceful fallback if charcreate not available yet
-                self.msg("|rCharacter creation system not available. Please contact an admin.|n")
+            self.open_character_menu(archived_sleeves)
         else:
             # A living sleeve: the account is woken in it. With several
             # (staff may hold several; a player only by staff's hand) it

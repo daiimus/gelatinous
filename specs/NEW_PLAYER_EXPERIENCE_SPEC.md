@@ -170,6 +170,41 @@ when that body belongs to another account, is owed nothing itself (the
 respawn is recorded on the owning account). If it has a living sleeve of its
 own it is answered by the second case and woken in that sleeve.
 
+### A reload while a player is at the menu (#4012)
+
+The character menu lives in memory: EvMenu keeps itself in the account's
+`ndb` and its commands in a command set that is not persistent, and what
+the player has answered so far is in `ndb` too. A reload clears all of it
+and keeps the connection. After a reload the game opens the menu again for
+every account that is connected, has no connection in a body, has no menu
+and has no living sleeve (`reopen_menus_after_a_reload` in
+commands/charcreate.py). It is opened as a login opens it
+(`Account.open_character_menu`): the respawn choice when a respawn is
+owed, the first-character menu otherwise, from its first screen. What was
+answered before the reload is gone, as it is when a player reconnects.
+
+Owner, 2026-12-31, asked whether to build a small menu that wakes a player
+who is out of character: "I don't think a new menu makes sense. The game
+design should be setup in such a fashion where ic/ooc isn't ever required
+to be entered. Mind you, this would be subject to change." Then shown four
+cases with a recommendation for each. The first: the game reloads while a
+player is at the character menu, the menu vanishes, and they are connected
+with nothing on screen; recommended, that the game puts the menu back for
+them after the reload. His answer to the four: "Your recommmendation is
+fine but situation 3 should never occur, no?" (Situation 3 was an account
+with two living sleeves.)
+
+Left alone: an account with a living sleeve that is out of character
+(staff, on purpose), an account with a connection in a body, and a guest
+account.
+
+Evennia calls the game's start hooks before it attaches the connections
+that were open again (`run_init_hooks`, then `portal_sessions_sync`, in
+the one step that answers the Portal), so `at_server_reload_start`
+(server/conf/at_server_startstop.py) schedules the reopening for the
+moment that step is over. The menu's screen follows Evennia's restart
+notice.
+
 ### Several living sleeves (#4005)
 
 An account may hold one living sleeve. Staff are exempt from the limit,
