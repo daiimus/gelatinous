@@ -20,12 +20,19 @@ last step removes its own, and answers with the line it already had for a
 creation that fails. A respawn card whose sleeve was made ends the way
 the telnet menu's steps end then ("When the last step fails",
 NEW_PLAYER_EXPERIENCE_SPEC.md): with the sleeve, not back at the choice.
-The page finishes what it can, and the player reads the line the page
-already has for an account that has its sleeve.
+The page does again what it does after a build, each step on its own,
+and the player reads the line the page already has for an account that
+has its sleeve.
+
+The helper that removes an unfinished body never raises now: it is
+called while another failure is being handled, and a flash clone puts its
+policy back after it.
 
 The pages are fetched through the game's real URL configuration. A step
 is made to fail by standing in for it with something that raises; no
-ordinary cause of any of these failures is known.
+ordinary cause of any of these failures is known. The likeliest is a
+write to the database that fails, and Evennia changes a body's place in
+memory before it saves it: one stand-in does exactly that.
 """
 import re
 from unittest import mock
@@ -34,6 +41,7 @@ from django.test import Client, override_settings
 from django.urls import reverse
 from evennia import create_object
 from evennia.objects.models import ObjectDB
+from evennia.typeclasses.attributes import AttributeHandler
 from evennia.utils.test_resources import EvenniaTest
 
 from typeclasses.characters import Character
@@ -77,21 +85,32 @@ class _Site(EvenniaTest):
     def living(self):
         return [c.key for c in self.player.active_sleeves]
 
+    def stored_place(self, body):
+        """Where the stored row has the body, whatever memory says."""
+        return ObjectDB.objects.filter(pk=body.pk).values_list(
+            "db_location", flat=True)[0]
+
     def stored(self):
         """The keys on the account's own list, as stored."""
         return [c.key for c in (self.player.db._playable_characters or [])
                 if c]
 
-    def a_move_off_the_grid_that_fails(self, key):
+    def a_move_off_the_grid_that_fails(self, key, in_memory_first=False):
         """Stand in for the body's `location`, so that taking the body
         named *key* off the grid raises, the first time it is tried.
-        (Removing a body takes it off the grid too.)"""
+        (Removing a body takes it off the grid too.)
+
+        *in_memory_first*: as Evennia's own setter fails when its save
+        fails. The body's place is changed in memory, and the stored
+        row is not."""
         real = ObjectDB.location
         failed = []
 
         def move(body, where):
             if where is None and body.key == key and not failed:
                 failed.append(body)
+                if in_memory_first:
+                    body.db_location = None
                 raise _Boom("the move off the grid")
             real.fset(body, where)
 
@@ -137,12 +156,52 @@ class TheFirstCharacterForm(_Site):
         self.assertEqual(len(logged.records), 1)
         self.assertIn("after the body was made", logged.output[0])
 
-    def test_setting_it_up_fails_at_the_first_step(self):
-        """Before any of it is set: the stats."""
+    def test_the_first_step_of_setting_it_up_fails(self):
+        """Its stats, before anything else is set."""
+        real = Character.__dict__["grit"]
+
+        class Grit:
+            def __get__(self, body, cls=None):
+                return real.__get__(body, cls)
+
+            def __set__(self, body, value):
+                if body.key == MADE and value == FORM['grit']:
+                    raise _Boom("the stats")
+                real.__set__(body, value)
+
+        with mock.patch.object(Character, "grit", Grit()), \
+                self.assertLogs('evennia', level='ERROR'):
+            response = self.submit()
+        self.assert_nothing_is_left(response)
+
+    def test_marking_it_living_fails(self):
+        """After its stats, its height and build and its stack are
+        set."""
         with mock.patch.object(Character, "unarchive_character", _raises), \
                 self.assertLogs('evennia', level='ERROR'):
             response = self.submit()
         self.assert_nothing_is_left(response)
+
+    def test_evennia_hands_back_a_body_together_with_errors(self):
+        """Evennia's `create` puts the body on the account and then sets
+        its locks and description. When one of those fails it reports
+        the error and returns the body as well."""
+        real = Character.create.__func__
+
+        def create(cls, key, account=None, **kwargs):
+            body, errors = real(cls, key, account=account, **kwargs)
+            self.assertIsNotNone(body, errors)
+            return body, ["It would not take its locks."]
+
+        with mock.patch.object(Character, "create", classmethod(create)):
+            response = self.submit()
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertIn('name="first_name"', html)
+        self.assertIn("It would not take its locks.", html)
+        self.assertEqual(self.made(), 0)
+        self.assertEqual(self.living(), [])
+        self.assertEqual(self.stored(), [])
 
     def test_taking_it_off_the_grid_fails(self):
         """The last step of making it: set up in full, and still in the
@@ -174,18 +233,23 @@ class TheFirstCharacterForm(_Site):
         self.assertIn("debug line", logged.output[0])
 
     def test_when_the_body_cannot_be_removed_either_the_answer_is_still_given(self):
-        """Then the body is left, as it was before, and both failures
-        are in the log."""
+        """The body then still exists, holding its name, and is off the
+        account's list: the removal got that far. Both failures are in
+        the log."""
         with mock.patch("world.manifest.ensure_manifest", _raises), \
-                mock.patch("commands.charcreate.discard_unfinished_sleeve",
-                           _raises), \
+                mock.patch.object(Character, "delete", _raises), \
+                mock.patch("evennia.utils.logger.log_trace") as traced, \
                 self.assertLogs('evennia', level='ERROR') as logged:
             response = self.submit()
         self.assertEqual(response.status_code, 200)
         self.assertIn(FORM_FAILED, response.content.decode())
         self.assertEqual(self.made(), 1)
-        self.assertEqual(len(logged.records), 2)
-        self.assertIn("could not be removed", logged.output[1])
+        self.assertEqual(self.stored(), [])
+        self.assertEqual(self.living(), [])
+        self.assertEqual(len(logged.records), 1)
+        said = [call.args[0] for call in traced.call_args_list if call.args]
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("could not be removed", said[0])
 
 
 def _card(first, last="Quill"):
@@ -328,7 +392,34 @@ class ARespawnCard(_Site):
         self.assertEqual(len(logged.records), 2)
         self.assertIn("off_the_grid failed too", logged.output[1])
 
-    def test_a_body_that_is_off_the_grid_already_is_not_moved_again(self):
+    def test_control_the_stand_in_moves_it_in_memory_and_not_in_the_row(self):
+        body = create_object(Character, key="A Body", location=self.room2)
+        with self.a_move_off_the_grid_that_fails("A Body",
+                                                 in_memory_first=True):
+            with self.assertRaises(_Boom):
+                body.location = None
+            self.assertIsNone(body.location)
+            self.assertEqual(self.stored_place(body), self.room2.id)
+
+    def test_a_move_made_in_memory_and_not_saved_is_made_again(self):
+        """The body reads as off the grid, and the stored row still has
+        it where it was built: after a restart of the Server that is
+        where its account would wake. The page takes it off the grid
+        again without asking where it reads as being."""
+        with self.a_move_off_the_grid_that_fails(self.NEW,
+                                                 in_memory_first=True), \
+                self.assertLogs('evennia', level='ERROR'):
+            response = self.pick()
+        self.assert_it_ended_with_the_sleeve(response, self.NEW)
+        body = self.sleeve(self.NEW)
+        self.assertIsNone(body.location)
+        self.assertIsNone(self.stored_place(body))
+        self.assertEqual(body.db.prelogout_location, self.room2)
+
+    @override_settings(START_LOCATION="#987654321")
+    def test_the_second_try_does_not_lose_where_it_wakes(self):
+        """With no start room to be found, the first try notes the room
+        the body was built in. By the second the body is in no room."""
         real = CharacterCreateView.wait_off_the_grid
         asked = []
 
@@ -341,20 +432,102 @@ class ARespawnCard(_Site):
                 mock.patch("world.combat.debug.get_splattercast", _raises), \
                 self.assertLogs('evennia', level='ERROR'):
             response = self.pick()
-        self.assertEqual(asked, [self.NEW])
+        self.assertEqual(asked, [self.NEW, self.NEW])
         self.assert_it_ended_with_the_sleeve(response, self.NEW)
+        self.assertEqual(self.sleeve(self.NEW).db.prelogout_location,
+                         self.room2)
 
-    def test_giving_up_the_dead_bodys_policy_fails(self):
-        """A fresh start after an insured death. The sleeve stands, and
-        the record stays on file for the dead body: that is not tried
-        again."""
+    def test_giving_up_the_dead_bodys_policy_fails_once(self):
+        """A fresh start after an insured death. It is done at the
+        second try: giving up a record can be asked twice."""
+        from world import insurance
+        real = insurance.forfeit_policy
+        asked = []
+
+        def once(dead_body):
+            asked.append(dead_body.key)
+            if len(asked) == 1:
+                raise _Boom("the policy")
+            return real(dead_body)
+
+        self.insure()
+        with mock.patch("world.insurance.forfeit_policy", once), \
+                self.assertLogs('evennia', level='ERROR'):
+            response = self.pick()
+        self.assertEqual(asked, [self.old.key, self.old.key])
+        self.assert_it_ended_with_the_sleeve(response, self.NEW)
+        self.assertIsNone(self.sleeve(self.NEW).location)
+        self.assertIsNone(policy_for(self.old.sleeve_uid))
+
+    def test_giving_up_the_dead_bodys_policy_fails_both_times(self):
+        """The sleeve stands, and the record stays on file for the dead
+        body."""
         self.insure()
         with mock.patch("world.insurance.forfeit_policy", _raises), \
-                self.assertLogs('evennia', level='ERROR'):
+                self.assertLogs('evennia', level='ERROR') as logged:
             response = self.pick()
         self.assert_it_ended_with_the_sleeve(response, self.NEW)
         self.assertIsNone(self.sleeve(self.NEW).location)
         self.assertIsNotNone(policy_for(self.old.sleeve_uid))
+        self.assertEqual(len(logged.records), 2)
+        self.assertIn("give_up_the_policy failed too", logged.output[1])
+
+    def test_a_clone_gives_up_nothing(self):
+        """The clone card spends the policy in its builder; there is no
+        record for the page to give up, and it asks for none."""
+        self.insure()
+        with mock.patch("world.insurance.forfeit_policy") as asked, \
+                mock.patch("world.combat.debug.get_splattercast", _raises), \
+                self.assertLogs('evennia', level='ERROR'):
+            self.pick('flash_clone')
+        asked.assert_not_called()
+
+    def test_clearing_the_pointer_fails_and_the_cards_are_still_dropped(self):
+        real = AttributeHandler.add
+
+        def add(handler, key, value=None, *args, **kwargs):
+            if key == "last_character" and value is None:
+                raise _Boom("the pointer")
+            return real(handler, key, value, *args, **kwargs)
+
+        with mock.patch.object(AttributeHandler, "add", add), \
+                self.assertLogs('evennia', level='ERROR') as logged:
+            response = self.pick()
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(self.said(response), [has_its_sleeve(self.NEW)])
+        self.assertEqual(self.living(), [self.NEW])
+        self.assertEqual(self.player.db.last_character, self.old)
+        self.assertNotIn('respawn_rolls', self.browser.session)
+        self.assertEqual(len(logged.records), 2)
+        self.assertIn("no_longer_owed failed too", logged.output[1])
+
+    def test_a_clone_that_can_be_neither_finished_nor_removed_keeps_its_policy(self):
+        """The builder's own undo: the body is removed, then the policy
+        is put back. A removal that raised used to take the place of
+        the build's failure and skip the second."""
+        self.insure()
+        with mock.patch("world.manifest.ensure_manifest", _raises), \
+                mock.patch.object(Character, "delete", _raises), \
+                mock.patch("evennia.utils.logger.log_trace") as traced, \
+                self.assertLogs('evennia', level='ERROR'):
+            response = self.pick('flash_clone')
+        self.assertEqual(self.said(response), [CARD_FAILED])
+        self.assertIsNotNone(policy_for(self.old.sleeve_uid))
+        self.assertTrue(self.player.respawn_owed())
+        self.assertEqual(self.living(), [])
+        said = [call.args[0] for call in traced.call_args_list if call.args]
+        self.assertEqual(len([line for line in said
+                              if "could not be removed" in line]), 1, said)
+
+    def test_control_a_clone_that_cannot_be_finished_is_removed(self):
+        self.insure()
+        with mock.patch("world.manifest.ensure_manifest", _raises), \
+                self.assertLogs('evennia', level='ERROR'):
+            response = self.pick('flash_clone')
+        self.assertEqual(self.said(response), [CARD_FAILED])
+        self.assertIsNotNone(policy_for(self.old.sleeve_uid))
+        self.assertEqual(
+            ObjectDB.objects.filter(db_key=self.CLONE).count(), 0)
 
     def test_control_a_fresh_start_gives_up_the_dead_bodys_policy(self):
         self.insure()

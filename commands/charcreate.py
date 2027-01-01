@@ -428,17 +428,33 @@ def validate_grim_distribution(grit, resonance, intellect, motorics):
 
 def discard_unfinished_sleeve(account, char):
     """
-    Remove a body whose creation did not finish.
+    Remove a body whose creation did not finish. Returns whether it is
+    gone.
 
     A new body counts as a living sleeve from the moment it exists, so one
     left behind by a failed decant would use up the account's slot and
     stand in the way of the next attempt.
+
+    Never raises (#4014). It is called while another failure is being
+    handled, and a failure raised from here would take that one's place:
+    the caller would report the wrong thing, and what it does next to
+    undo the rest would be skipped (`create_flash_clone` puts the policy
+    back after this). A removal that fails is logged. What is left then
+    depends on how far it got: the body may be off the account's list
+    and still exist, in the staging room, holding its name.
     """
     try:
         account.characters.remove(char)
     except Exception:  # noqa: BLE001 — the delete below is what matters
         pass
-    char.delete()
+    try:
+        char.delete()
+    except Exception:  # noqa: BLE001 — see above
+        from evennia.utils import logger
+        logger.log_trace(
+            f"An unfinished body (#{char.id}) of account #{account.id} "
+            f"could not be removed (#4014).")
+    return not char.pk
 
 
 def create_character_from_template(account, template, sex="ambiguous"):

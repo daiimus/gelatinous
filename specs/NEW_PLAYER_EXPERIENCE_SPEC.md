@@ -218,9 +218,13 @@ when it does not simply succeed:
   the puppet). The error is shown and the menu ends the same way, in the
   sleeve; the choice is not offered again. Not put to the owner.
 
-The website's two ways of making a sleeve end the same three ways
-(#4014; `WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting, "When a
-submit fails").
+The website's pages follow the same rule as far as a page can (#4014;
+`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting, "When a submit
+fails"): a body that did not finish is removed, and a sleeve that was
+made stays, with the choice not offered again. A page shows no error
+text and wakes nobody; and the first-character form, sent again by an
+account that now has its sleeve, answers with its own lines (the name is
+taken, or the limit).
 
 A staff account that is in the menu because a body it was puppeting died,
 when that body belongs to another account, is owed nothing itself (the
@@ -646,12 +650,13 @@ Not covered:
     it if its build fails, with the pointer to the dead sleeve already
     cleared.
 
-  A page that fails after the body is made leaves a finished sleeve or
-  none (#4014): the first-character form removes a body it could not
-  finish, and a respawn card whose sleeve was made ends with that sleeve
-  (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting, "When a submit
-  fails"). The door that waited wakes the player in a finished sleeve, or
-  finds none.
+  A page that fails after the body is made is meant to leave a finished
+  sleeve or none (#4014): the first-character form removes a body it
+  could not finish, and a respawn card whose sleeve was made ends with
+  that sleeve, doing again what it does after a build. Where that can
+  still fall short (a step that fails twice, a body that cannot be
+  removed) is listed in `WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`,
+  Submitting, "When a submit fails".
 
   When the page is making a template sleeve for a respawn, the dead
   body's policy record is forfeited all the same: the page reads which

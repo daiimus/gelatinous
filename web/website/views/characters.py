@@ -268,8 +268,10 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
         from world.insurance import PolicyRefused, forfeit_policy
         
         choice = request.POST.get('sleeve_choice')
-        # The sleeve this submit makes, once it is made (#4014).
+        # The sleeve this submit makes, once it is made, and the dead
+        # body whose policy a fresh start gives up (#4014).
         character = None
+        given_up = None
 
         try:
             # THE PAGE MAY BE OLD (#3931). It was shown while the account
@@ -348,6 +350,7 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
                 # A fresh start after an insured death spends the policy
                 # (#3667, Q5): the dead body's own record goes.
                 if old_character:
+                    given_up = old_character
                     forfeit_policy(old_character)
 
                 decanted = (
@@ -397,7 +400,8 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
                 "Sleeve decantation failed for account %s", account.key
             )
             if character is not None:
-                return self.a_later_step_failed(request, account, character)
+                return self.a_later_step_failed(
+                    request, account, character, given_up)
             messages.error(
                 request,
                 "Sleeve decantation failed due to an internal error. "
@@ -419,12 +423,17 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
         from django.conf import settings as django_settings
         spawn_location = ObjectDB.objects.get_id(django_settings.START_LOCATION)
         if not spawn_location:
-            spawn_location = character.location  # Fallback to creation location
+            # Fallback to creation location; on a second try, when the
+            # body is off the grid already, to what was noted the first
+            # time.
+            spawn_location = (character.location
+                              or character.db.prelogout_location)
         character.db.prelogout_location = spawn_location
         character.location = None
         return spawn_location
 
-    def a_later_step_failed(self, request, account, character):
+    def a_later_step_failed(self, request, account, character,
+                            given_up=None):
         """
         Answer a respawn card when the sleeve was made and a step after
         it failed (#4014).
@@ -433,32 +442,38 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
         finish is removed, and a policy they took is put back. What this
         page does once a builder has returned is outside that: the body
         is finished and on the account. The page used to answer any
-        failure there with "Sleeve decantation failed", which was false,
-        and leave the rest undone: the body standing in the staging
-        room, where its account's next login would wake it, and the
-        respawn still recorded as owed.
+        failure there with "Sleeve decantation failed" (after the
+        success line, when that had been said already), and leave the
+        rest undone: the body standing in the staging room, where its
+        account's next login would wake it, and the respawn still
+        recorded as owed.
 
         The telnet menu's steps end in the sleeve when that happens, not
         back at the choice ("When the last step fails",
-        NEW_PLAYER_EXPERIENCE_SPEC.md). So does this. What the page
-        would have done after the build is done here as far as it can
-        be, each step on its own so that one failing does not stop the
-        next; the player lands on Manage Sleeves and reads the line
-        `already_decanted` uses, which is true of them. The failure is
-        in the log (`handle_respawn_submission`); the page does not
-        show it.
-
-        Not retried: giving up the dead body's policy on a fresh start
-        (`forfeit_policy`). Nothing runs between the build and that
-        call, so when it is what failed, trying again fails again. The
-        record then stays on file for a dead body.
+        NEW_PLAYER_EXPERIENCE_SPEC.md). So does this. What the page does
+        after a build is done again here, all of it, each step on its
+        own so that one failing does not stop the next. Each can be done
+        twice: *given_up* is the dead body whose policy a fresh start
+        gives up (giving up a record that is gone changes nothing), the
+        body is taken off the grid again whether or not it reads as off
+        it (Evennia changes a body's place in memory before it saves it,
+        so after a save that failed the body reads as off the grid while
+        the stored row still has it in the staging room), the pointer is
+        cleared, the cards are dropped. The player lands on Manage
+        Sleeves and reads the line `already_decanted` uses, which is
+        true of them. The failures are in the log; the page does not
+        show them.
         """
         import logging
         log = logging.getLogger('evennia')
 
+        def give_up_the_policy():
+            if given_up is not None:
+                from world.insurance import forfeit_policy
+                forfeit_policy(given_up)
+
         def off_the_grid():
-            if character.location is not None:
-                self.wait_off_the_grid(character)
+            self.wait_off_the_grid(character)
 
         def no_longer_owed():
             account.db.last_character = None
@@ -466,7 +481,8 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
         def drop_the_cards():
             request.session.pop('respawn_rolls', None)
 
-        for step in (off_the_grid, no_longer_owed, drop_the_cards):
+        for step in (give_up_the_policy, off_the_grid, no_longer_owed,
+                     drop_the_cards):
             try:
                 step()
             except Exception:  # noqa: BLE001 — each on its own
@@ -558,7 +574,8 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
         # skipped the helper (#2449), so a web sleeve was keyed
         # "First Last" and its first death renamed the clone straight to
         # "First Last II" with no "I" having ever existed.
-        from commands.charcreate import build_name_from_death_count
+        from commands.charcreate import (build_name_from_death_count,
+                                         discard_unfinished_sleeve)
         charname = build_name_from_death_count(f"{first_name} {last_name}", 1)
         
         # Extract other form data
@@ -587,6 +604,13 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
         )
         
         if errors:
+            # WITH ERRORS THERE MAY STILL BE A BODY (#4014). Evennia's
+            # `create` makes the body and puts it on the account, then
+            # sets its locks and its description; when one of those
+            # fails it reports the error and hands the body back as
+            # well. It is half a sleeve and is removed, as below.
+            if character is not None:
+                discard_unfinished_sleeve(account, character)
             # Strip Evennia color codes from error messages before displaying on web
             from evennia.utils.ansi import strip_ansi
             clean_errors = [strip_ansi(str(err)) for err in errors]
@@ -656,17 +680,11 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
                 character.location = None
             except Exception:
                 import logging
-                log = logging.getLogger('evennia')
-                log.exception(
+                logging.getLogger('evennia').exception(
                     "First-character decant failed for account %s after "
                     "the body was made", account.key)
-                try:
-                    from commands.charcreate import discard_unfinished_sleeve
-                    discard_unfinished_sleeve(account, character)
-                except Exception:  # noqa: BLE001 — the answer is still owed
-                    log.exception(
-                        "The unfinished body of account %s could not be "
-                        "removed", account.key)
+                # Does not raise; a removal that fails is logged there.
+                discard_unfinished_sleeve(account, character)
                 messages.error(self.request, "Character creation failed.")
                 return self.form_invalid(form)
 
