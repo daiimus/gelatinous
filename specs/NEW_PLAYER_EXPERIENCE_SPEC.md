@@ -26,8 +26,9 @@ system-to-player messaging should follow these rules.
      shown the step the menu is at, and only that session (#3988; see
      "One menu, every connection").
    - Zero sleeves with a menu still attached and nobody else connected
-     on the account (the connection that ran it dropped; nothing closes a
-     menu when that happens) → the menu is shown again to the returning
+     on the account (the connection that ran it dropped; nothing closes
+     the character menu when that happens: it sits on the account) → the
+     menu is shown again to the returning
      session, at the step where they left off, and no message is given
      (#3980). When a sleeve of the account was archived after the menu
      opened, it is shown from the start instead, as the respawn menu for
@@ -351,11 +352,12 @@ end of the character menu, and staff's `ic` for a sleeve of their own.
   (`MSG_SLEEVE_TAKEN_BACK`) and is then shown its account's
   out-of-character screen. In practice that is staff. Not put to the
   owner.
-- **A menu, an editor or a pager open on the body** (`describe`, `bug`, a
-  long `help`) is closed first: Evennia keeps it on the body, where it
-  would take lines the sleeve's own account typed. Not found: an editor
-  opened as persistent (stock `@desc/edit`), after a reload; Evennia then
-  keeps it as stored attributes and rebuilds it at the next line.
+- **Whatever is open on the body** (a menu, an editor, a pager, a
+  question that waits for one line: `describe`, `bug`, a long `help`,
+  what a staff command asks) is closed first: Evennia keeps it on the
+  body, where it would take lines the sleeve's own account typed. What
+  is closed, and how, is under "When the last connection leaves", in
+  Puppet lifecycle messages.
 
 **Who is put out** is every connection that is in the body and belongs to
 another account, whosever name the body carries. Ordinarily that is one
@@ -396,8 +398,8 @@ account in it** (a Server that died; a connection that dropped while the
 Server was down): the name is taken off and the waking is an ordinary
 one. Nobody is told, and nobody is put out of anything. Left on, Evennia
 refuses the sleeve to its own account for as long as that other account
-is connected anywhere. A menu, an editor or a pager left open on such a
-body is closed when nobody at all is in it. (The body may have stood in
+is connected anywhere. Whatever was left open on such a body is closed
+when nobody at all is in it. (The body may have stood in
 its room all that time with nobody in it; the room is told it stirs.)
 
 **If the waking is then refused or fails** (Evennia's limit of one body at
@@ -417,10 +419,10 @@ Not covered:
   sleeve made on the website, stepped into by staff before its own
   account), it has read the decant scene and the policy card, and the
   sleeve's own account is not shown them again.
-- A menu, an editor or a pager that staff opened on a player's sleeve and
-  left by closing their window, with no stop of the Server: Evennia then
-  takes the name off the body and keeps the menu on it, nothing here is
-  reached, and the player's first line goes to that menu (#4020).
+
+A menu, an editor or a pager that staff opened on a player's sleeve and
+left by closing their window is closed as their connection leaves ("When
+the last connection leaves", in Puppet lifecycle messages).
 
 ### Several living sleeves (#4005)
 
@@ -589,8 +591,9 @@ What follows from the rule, none of it put to the owner:
 
 A login opens a character menu only for an account with no living sleeve.
 The website can make that sleeve while the menu sits open: in a window left
-sitting, or on an account whose connection dropped (nothing closes a menu
-then). From that moment no step of the menu has anything left to ask
+sitting, or on an account whose connection dropped (nothing closes the
+character menu then). From that moment no step of the menu has anything
+left to ask
 (`_has_its_sleeve_already`, above), and the menu is ended by
 `already_decanted` whichever step is on show
 (`ended_because_the_sleeve_exists`).
@@ -675,8 +678,9 @@ Not covered:
 ### A menu left open while a later sleeve is archived (#3982)
 
 A menu is opened for one body (none, for a first character) and notes it,
-with the time it opened (`_set_menu_context`). Nothing closes a menu when
-its connection drops, and the website is a second door. So an account can
+with the time it opened (`_set_menu_context`). Nothing closes the
+character menu when its connection drops, and the website is a second
+door. So an account can
 pick a sleeve on the website and have that sleeve archived in turn while a
 menu sits open. The ordinary way is to shelve it on the website. A death is
 far rarer: a sleeve with nobody in it is off the grid and cannot be
@@ -889,6 +893,48 @@ capitalization only at genuine sentence starts, #1588).
 | First puppet ever | framed decant block, then the room (telnet doors only today — see below), then "A card is taped inside the pod lid: SLEEVE POLICY: …" (every door, #3667); on the telnet first-character door, then "Type help for a list of commands." | the tech scene: pod cracked, envelope unzipped, body peeled from the nutrigel (one-shot `db.decant_announce_pending`, set at every creation point incl. web) |
 | Later logins (nobody of the account in the sleeve yet) | the room | "{Actor} stirs as consciousness returns." Nothing, when the account takes the sleeve from another account that is in it ("A sleeve goes back to its own account"). |
 | Logout | — | "{Actor} goes still, eyes emptying to static; the vacant sleeve is quietly gone." (stow-away behavior preserved: `prelogout_location`, body off-grid) |
+
+**When the last connection leaves** a sleeve, whatever is open on it is
+closed (#4020; `close_what_is_open_on` in typeclasses/accounts.py, from
+`Character.at_post_unpuppet`): a menu, an editor, a pager, and a question
+that waits for one line. Evennia keeps each on the body, with a command
+set that takes the lines typed there, and closes none of them when the
+connection goes. The game's own commands open the first three on the
+character: `describe`, `operate` and the mixing at a bar (menus), `bug` (a
+menu, then an editor), a long `help` (a pager). One left open stayed on
+the body until the Server next restarted and took the first line of
+whoever woke in it next. Owner, 2027-01-01, shown three cases, each with
+what happened then and a recommendation: staff step into a player's
+character, open `describe`, and close their window without leaving the
+menu (the player's first line was taken by it; recommended, closed when
+the connection leaves); a player's own connection drops in the middle of
+`describe` (still open at their next login, though nothing on screen said
+so; recommended, closed when they leave, and nothing they entered is
+lost, because each part is saved as it is typed); a player's connection
+drops while they are typing a `bug` report (still open at their next
+login with what they typed; recommended, closed when they leave, and the
+unfinished text is lost, as it is at a restart). Told that the third is
+the one with a real cost, and asked "Shall I make the game close whatever
+is open on a character when its last connection leaves?": "Makes sense."
+
+A menu and an editor are each closed as its own way out closes it: a
+menu runs what it runs on exit, and an editor is left without saving, so
+a report half typed into `bug` is not filed, also when the editor was
+left at its question whether to save. A pager and a question are taken
+off the body and nothing more. What a closing would say
+reaches nobody: the connection is already out of the body. While another
+window of the account is still in the sleeve, what is open stays open.
+The hook is the same however the last connection leaves: a window that
+closes or drops, staff's `ooc`, staff stepping into another body, a
+death, a shutdown.
+
+Two things follow that were not among the cases, and only staff meet
+them. A question that waits for one line is dropped unanswered; on a
+body only stock staff commands ask one (`destroy` before it destroys;
+`py` alone, a console that takes every line as code). And an editor that
+stock `desc/edit`, `py/edit` or `sethelp/edit` opened is closed too,
+with its text: those are kept across a reload of the Server, so a
+dropped connection now loses what a reload would have kept.
 
 **A connection that joins** a sleeve its account is already in (a second
 window: by logging in, by staff's `ic` from out of character, or as the other

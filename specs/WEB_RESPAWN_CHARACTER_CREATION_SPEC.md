@@ -173,7 +173,7 @@ A character made on the web (first-time or respawn) must not stand in the world 
 4. The character appears in the game world. On this first puppet `Character.at_post_puppet` sees `decant_announce_pending`, plays the decant scene to the room and shows the player the sleeve-policy card; later logins show "{actor} stirs as consciousness returns." (a second connection that joins a sleeve already awake shows nothing to the room: `NEW_PLAYER_EXPERIENCE_SPEC.md` §5)
 
 ### Later sessions
-- **Quit**: `Character.at_post_unpuppet` posts an in-fiction exit line to the room, stands the body up, stores `prelogout_location` and sets location to None.
+- **Quit**: `Character.at_post_unpuppet` closes whatever is left open on the body (a menu, an editor, a pager, a question that waits for one line; #4020), posts an in-fiction exit line to the room, stands the body up, stores `prelogout_location` and sets location to None.
 - **Login**: the character is restored from the None location by `at_pre_puppet`, as above.
 
 ### NPCs and player characters
@@ -222,7 +222,7 @@ A character made on the web (first-time or respawn) must not stand in the world 
 ## Not decided
 
 - **No `last_character`, but every character on the account is archived.** The web view treats this as a first character. Telnet login instead points `last_character` at the most recently archived sleeve and offers the respawn menu (`Account.at_post_login`). The two doors differ here; which is wanted is not decided.
-- **Re-rolling.** Every load of the Decant Sleeve page rolls three new cards, as often as the player reloads; the telnet menu rolls once per menu. A dropped connection does not close a menu: a player who reconnects alone is shown the same one with the same cards (#3980), and a login starts a new menu only when none is open (after a reload, for one). After a restart of the Server the game itself opens a new menu, with new cards, for a player who was at one (#4012). An open menu rolls again when it turns to a sleeve archived since it opened (#3982). Owner, 2026-12-23, in passing while ruling on #3965: "this is a bit of an exploit. I can keep spawning cards until I find one I like, but currently, this is meaningless." Left as it is. Whether it should be limited is not decided.
+- **Re-rolling.** Every load of the Decant Sleeve page rolls three new cards, as often as the player reloads; the telnet menu rolls once per menu. A dropped connection does not close the character menu, which sits on the account: a player who reconnects alone is shown the same one with the same cards (#3980), and a login starts a new menu only when none is open (after a reload, for one). After a restart of the Server the game itself opens a new menu, with new cards, for a player who was at one (#4012). An open menu rolls again when it turns to a sleeve archived since it opened (#3982). Owner, 2026-12-23, in passing while ruling on #3965: "this is a bit of an exploit. I can keep spawning cards until I find one I like, but currently, this is meaningless." Left as it is. Whether it should be limited is not decided.
 - **Superusers and the sleeve limit.** Should `Account.check_available_slots` keep letting superusers and Developers past the active-sleeve limit, now that the menu and the web view hold everyone to it?
 
 ## Related documents

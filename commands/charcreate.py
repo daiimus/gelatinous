@@ -1092,10 +1092,10 @@ def ended_because_the_sleeve_exists(menu: Any, arriving: Any = None) -> bool:
       as an answer to the step on show. The menu already notes who typed,
       and that connection is the first woken (`_wake_in`).
     - a player who logs in alone with the menu still attached to the
-      account (`Account.at_post_login`): nothing closes a menu when its
-      connection drops. *arriving* is their connection; the menu is
-      pointed at it, as `at_post_login` does before `show_menu_again`.
-      Ended there, nothing they type is lost to it.
+      account (`Account.at_post_login`): nothing closes the character
+      menu when its connection drops. *arriving* is their connection;
+      the menu is pointed at it, as `at_post_login` does before
+      `show_menu_again`. Ended there, nothing they type is lost to it.
 
     The steps that decant ask `_has_its_sleeve_already` again for
     themselves: the website runs on its own thread, and a sleeve can be
@@ -1148,8 +1148,9 @@ def _archived_since_the_menu_opened(caller: Any) -> Optional[Any]:
     None while the menu is current.
 
     A menu is opened for one body (none, for a first character) and notes
-    it in `ndb.charcreate_old_character`. Nothing closes a menu when its
-    connection drops, and the website is a second door, so an account can
+    it in `ndb.charcreate_old_character`. Nothing closes the character
+    menu when its connection drops (it sits on the account), and the
+    website is a second door, so an account can
     pick a sleeve on the website and have that sleeve archived in turn
     while a menu sits open (#3982). An archive names itself on the account
     that owns the sleeve (`archive_character` sets `last_character`) and

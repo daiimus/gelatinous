@@ -1637,10 +1637,38 @@ class Character(
         Not when the sleeve is changing hands (#4011): its own account
         is about to wake in it where it stands, so it stays on the grid,
         keeps its posture, and the room is told nothing.
+
+        Whatever is open on the body is closed when its last connection
+        leaves (#4020): a menu, an editor, a pager, a question that
+        waits for one line (`close_what_is_open_on` in
+        typeclasses/accounts.py). Evennia keeps each on the body, with a
+        command set that takes the lines typed there, until the Server
+        next restarts, so one left open took the first line of whoever
+        woke in the body next. Owner, 2027-01-01,
+        shown three cases, each with what happened then and a
+        recommendation. Staff step into a player's character, open
+        `describe`, and close their window without leaving the menu: the
+        player's first line was taken by that menu; recommended, that
+        the menu is closed when the connection leaves. A player's own
+        connection drops in the middle of `describe`: still open at
+        their next login, though nothing on screen said so;
+        recommended, closed when they leave (each part is saved as it
+        is typed). A player's connection drops while they are typing a
+        `bug` report: still open at their next login with what they
+        typed; recommended, closed when they leave, and the unfinished
+        text is lost, as it is at a restart. Told that the third is the
+        one with a real cost, and asked "Shall I make the game close
+        whatever is open on a character when its last connection
+        leaves?": "Makes sense." Another window of the account still in
+        the body keeps what is open. A question that waits for one line
+        was not among the cases: only stock commands that staff have
+        ask one on a body.
         """
         if self.ndb.changing_hands:
             return
         if not self.sessions.count():
+            from typeclasses.accounts import close_what_is_open_on
+            close_what_is_open_on(self)
             if self.location:
                 from world.identity_utils import msg_room_identity
 

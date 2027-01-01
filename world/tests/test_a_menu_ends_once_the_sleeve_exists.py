@@ -3,7 +3,8 @@
 A character menu is opened for an account with no living sleeve. The
 website is a second door: the sleeve can be made there while the menu sits
 open, in a window left sitting or on an account whose connection dropped
-(nothing closes a menu when its connection drops). The menu then has
+(nothing closes the character menu when its connection drops). The menu
+then has
 nothing left to ask, but only some of its steps found that out:
 
 * the first-character menu took a name, then every other answer, and said

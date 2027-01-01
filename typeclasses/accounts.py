@@ -178,6 +178,105 @@ def characters_listed(account) -> list:
             if body]
 
 
+def close_what_is_open_on(obj) -> None:
+    """
+    Close whatever is open on *obj* and takes the lines typed there.
+
+    Evennia keeps each such thing on the object that opened it, with a
+    command set that takes the lines typed, and closes none of them
+    when the connection that opened it goes:
+
+    - a menu (`EvMenu`, `ndb._evmenu`);
+    - a line editor (`EvEditor`, `ndb._eveditor`), and the question it
+      asks when it is left with unsaved text, whether to save;
+    - a pager (`EvMore`, `ndb._more`);
+    - a question that waits for one line: what a command asks with
+      `yield` or `get_input` (`ndb._getinput`), and `ask_yes_no`
+      (`ndb._yes_no_question`).
+
+    The game's own commands open the first three on the character:
+    `describe`, `operate` and the mixing at a bar (menus), `bug` (a
+    menu, then an editor), a long `help` (a pager). The one-line
+    questions come from stock commands that staff have: `py` alone is a
+    console that takes every line as code, and `destroy` asks before it
+    destroys. Left open on a body nobody is in, any of these takes the
+    first line typed by whoever wakes in it next.
+
+    Closed here:
+
+    - when the last connection leaves a body
+      (`Character.at_post_unpuppet`, #4020);
+    - when a sleeve's own account takes it from another account, or
+      finds another account's name left on it (`Account._take_back`,
+      #4011).
+
+    A menu and an editor are each closed as its own way out closes it:
+    a menu runs what it runs on exit, and an editor is left without
+    saving, so a report half typed into `bug` is not filed. One that
+    fails to close is logged.
+
+    Then every command set of these kinds is taken off the object, and
+    the value Evennia reaches each by (the five named above), whether
+    or not a way out above did it. That is all the closing a pager and
+    a question get: a pager has nothing of the game's to run on its way
+    out, and Evennia has no call that closes a question, which is
+    dropped unanswered. It also covers the editor's own question, which
+    the editor's way out leaves on the object (answered by any line but
+    "no", it saves); a menu or an editor that failed to close; and an
+    editor opened as persistent, after a reload. Evennia keeps that one
+    as stored values and a stored command set and rebuilds it at the
+    next line typed.
+    Stock `desc/edit`, `py/edit` and `sethelp/edit`, which staff have,
+    open theirs that way; the game's own commands open none.
+
+    Not looked for: staff's interactive batch runner
+    (`batchcommand/interactive`), whose commands a player cannot use;
+    and what a menu whose way out failed, or one opened as persistent,
+    leaves beside its command set (`ndb._menutree`, and the stored
+    tree of a persistent one). Nothing reads those once the command
+    set is off, and neither the game nor a stock command opens a menu
+    as persistent.
+
+    The names are Evennia's own (utils/evmenu.py, eveditor.py and
+    evmore.py, 6.1.0).
+    """
+    from evennia.utils import eveditor, evmenu, evmore
+
+    for name, close in (("_evmenu", lambda menu: menu.close_menu()),
+                        ("_eveditor", lambda editor: editor.quit())):
+        thing = obj.nattributes.get(name)
+        if thing is None:
+            continue
+        try:
+            close(thing)
+        except Exception:  # noqa: BLE001 — what it was doing is not ours to finish
+            logger.log_trace(
+                f"{name} left open on #{obj.id} could not be closed "
+                f"(#4011, #4020).")
+    try:
+        if obj.cmdset.has(eveditor.EvEditorCmdSet):
+            # No way out ran for this editor, or it failed: what
+            # Evennia stored to rebuild it from goes too.
+            for name in ("_eveditor_buffer_temp", "_eveditor_saved",
+                         "_eveditor_unsaved", "_eveditor_indent"):
+                obj.attributes.remove(name)
+        for name in ("_evmenu", "_eveditor", "_more", "_getinput",
+                     "_yes_no_question"):
+            if obj.nattributes.has(name):
+                obj.nattributes.remove(name)
+        for taking_lines in (evmenu.EvMenuCmdSet, eveditor.EvEditorCmdSet,
+                             eveditor.SaveYesNoCmdSet, evmore.CmdSetMore,
+                             evmenu.InputCmdSet, evmenu.YesNoQuestionCmdSet):
+            if obj.cmdset.has(taking_lines):
+                # Every one of the kind: a question asked inside
+                # another has put a second on the object.
+                obj.cmdset.remove(taking_lines)
+    except Exception:  # noqa: BLE001 — a leaving or a waking must still go on
+        logger.log_trace(
+            f"What was left open on #{obj.id} could not all be taken off "
+            f"it (#4011, #4020).")
+
+
 #: What an account reads when it is put out of a sleeve because the
 #: account the sleeve belongs to has woken in it (#4011). In practice
 #: that is staff: they pass every sleeve's lock, and a player is in a
@@ -629,16 +728,16 @@ class Account(DefaultAccount):
         There is nobody to put out or to tell. The name is taken off
         and the waking is an ordinary one. (Left on, Evennia refuses the
         sleeve to its own account for as long as that account is
-        connected anywhere.) A menu, an editor or a pager left open on
-        a body nobody is in is closed: it would take the first line its
-        own account typed.
+        connected anywhere.) Whatever was left open on a body nobody is
+        in is closed (`close_what_is_open_on`): it would take the first
+        line its own account typed.
 
         **Connections of other accounts in it**, whichever account each
         belongs to and whosever name the body carries: the sleeve
         changes hands.
 
-        - A menu, an editor or a pager that is open on the body is
-          closed.
+        - Whatever is open on the body is closed
+          (`close_what_is_open_on`).
         - Each of those connections is told why
           (`MSG_SLEEVE_TAKEN_BACK`) and put out, through its own
           account.
@@ -677,7 +776,7 @@ class Account(DefaultAccount):
             if mine:
                 obj.account = self
             else:
-                self._close_what_is_open_on(obj)
+                close_what_is_open_on(obj)
                 del obj.account
             super().puppet_object(session, obj)
             return
@@ -685,7 +784,7 @@ class Account(DefaultAccount):
         if where_it_stands:
             obj.ndb.changing_hands = True
         try:
-            self._close_what_is_open_on(obj)
+            close_what_is_open_on(obj)
             for leaving in theirs:
                 leaving.account.msg(
                     MSG_SLEEVE_TAKEN_BACK.format(name=obj.key),
@@ -720,29 +819,6 @@ class Account(DefaultAccount):
                     logger.log_trace(
                         f"The out-of-character screen could not be shown "
                         f"to account #{left.account.id} (#4011).")
-
-    @staticmethod
-    def _close_what_is_open_on(obj):
-        """Close a menu, an editor and a pager that are open on *obj*.
-        Evennia keeps each on the object that opened it (`ndb._evmenu`,
-        `ndb._eveditor`, `ndb._more`), with a command set that takes
-        lines typed there.
-
-        Not found here: an editor opened as persistent, after a reload.
-        Evennia then keeps it as stored attributes and a stored command
-        set, and rebuilds it at the next line typed."""
-        for name, close in (("_evmenu", lambda menu: menu.close_menu()),
-                            ("_eveditor", lambda editor: editor.quit()),
-                            ("_more", lambda pager: pager.page_quit(quiet=True))):
-            thing = obj.nattributes.get(name)
-            if thing is None:
-                continue
-            try:
-                close(thing)
-            except Exception:  # noqa: BLE001 — what it was doing is not ours to finish
-                logger.log_trace(
-                    f"Closing {name} on #{obj.id} at a hand-over failed "
-                    f"(#4011).")
 
     def at_look(self, target=None, session=None, **kwargs):
         """
@@ -970,7 +1046,8 @@ class Account(DefaultAccount):
             # was in another session and shown nothing: #2625, #3977.)
             #
             # THE CONNECTION THAT RAN THE DECANT MAY BE GONE (#3980).
-            # Nothing closes a menu when its connection drops. With
+            # Nothing closes the character menu when its connection
+            # drops: it sits on the account, not on a body. With
             # nobody else connected on the account the menu is pointed at
             # this session and shown again, at the step they left off.
             # The menu may also be behind the account (#3982): the player

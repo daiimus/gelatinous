@@ -1,8 +1,8 @@
 """An open character menu follows the account's sleeve records (#3982).
 
 A menu is opened for one body and notes it (`ndb.charcreate_old_character`).
-Nothing closes a menu when its connection drops, and the website is a second
-door, so this could happen:
+Nothing closes the character menu when its connection drops, and the
+website is a second door, so this could happen:
 
 1. A sleeve dies with its player connected. The respawn menu opens for it.
    The player does not choose: the connection drops, or the window is left.
