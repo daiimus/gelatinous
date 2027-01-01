@@ -128,8 +128,10 @@ system-to-player messaging should follow these rules.
 
    - a waking that raised (if whatever raised it lasts, the login fails
      the same way);
-   - a connection Evennia puts back in no body, or in the wrong one,
-     after the Server died (#4015);
+   - a connection Evennia puts back in a living body it had left, after
+     the Server died, with another window of the same account that came
+     back in no body (Evennia's own restore, left as it is: "What it can
+     rely on", below);
    - a waking Evennia refuses by message (`ic` was refused the same
      way);
    - by staff's hand: their body destroyed while they were in it (their
@@ -314,16 +316,46 @@ follows Evennia's restart notice.
 
 **What it can rely on.** After a reload or a reset Evennia puts each
 connection back in the body it was in: the Server hands the Portal that
-record as it stops. After a Server that died under a Portal that stayed
-up, the Portal's record is as old as the last reload. A connection can
-then come back in no body though it was playing: it is placed like any
-other. A woken player may then read Evennia's "shared" lines for a sleeve
-nobody else is in, and with two windows one of them may not be shown the
-room. Or a connection can come back in a body it has left since, an
-archived sleeve among them: that is not looked for, and another window of
-the same account that came back in no body is then left as it is.
-📋 UNBUILT (#4015), which lists what else such a start leaves, and a death
-that completes in the second a reload takes to stop the Server.
+record as it stops, and a waking or a leaving by itself tells the Portal
+nothing. Evennia restores with no hook and no access check, on purpose: a
+reload is meant to be invisible. After a Server that died under a Portal
+that stayed up, the Portal's record is as old as the last reload. A
+connection can then come back in no body though it was playing: it is
+placed like any other. Or it can come back in a body it has left since.
+
+**A connection put back in an archived sleeve is taken out of it**
+(#4015; `_out_of_archived_sleeves`, the first thing the step after a start
+does, for every account). A player's character dies: the game takes the
+player out of the body, archives it and opens the respawn menu, and none
+of that is told to the Portal. If the Server restarts on a record from
+before the death (the death finished in the moment after a reload's
+hand-over, or the Server died some time after it), the player was put
+back inside the archived body with no respawn menu and nothing on screen,
+until they reconnected. The refusal of archived sleeves (#3990) is not
+asked by Evennia's restore. Owner, 2027-01-01, shown that case and what
+would change (after a restart, the game checks for a connection sitting
+in an archived body, takes it out, and opens the respawn menu as a login
+would), and asked "Shall I narrow #4015 to the dead-character case and
+close the other cases as Evennia's own behaviour?": "Yes." Taken out, the
+connection is in no body and is placed like any other: a player gets the
+respawn choice. Staff are taken out too and, as the step leaves staff
+where they are, get no menu; they are shown the out-of-character screen.
+That was not among the cases. The body's own leaving hook runs, so an
+archived body that stood in Limbo goes off the grid.
+
+**The rest is left as Evennia leaves it.** It is how stock Evennia
+restores connections after a stop it does not design for; the same
+ruling, and his "Is there a method to Evennia's path? We want to respect
+vanilla evennia, do we not?" before it. A connection can come back in a
+living body it had left, and another window of the same account that came
+back in no body is then left as it is. A body keeps the ids of
+connections that are no longer in it, so a player woken after a Server
+that died may read Evennia's "shared" lines for a sleeve nobody else is
+in, and with two windows one of them may not be shown the room; Evennia
+clears those ids itself at a start after a shutdown, and not after a
+Server that died (read in Evennia 6.1.0's source, not run). And after a
+Server that was stopped alone, a connection is put back in its body with
+the body in no room.
 
 ### A sleeve goes back to its own account (#4011)
 
@@ -370,16 +402,16 @@ sleeve is the body it has; the body's own list of connections is a list
 of ids that after such a stop still names connections that came back in
 no body or went on into another one. When a sleeve is taken back those
 ids are taken off its list. (On a body nothing is taken back from they
-stay: #4015.)
+stay: "What it can rely on", above.)
 
 **A body that is off the grid** with another account's connection in it
-(Evennia can put one back there after a Server that stopped alone, #4015)
+(Evennia can put one back there after a Server that stopped alone)
 is not handed over quietly: the connection is put out and told, and the
 body is then woken as any sleeve is. The room is told it stirs (or given
 the decant scene, if that is still owed). Not when a connection of the
 sleeve's own account was in that body too: the arrival is then taken for
 a second window joining, the room is told nothing, and the window that
-was already in it is not shown the room (#4015).
+was already in it is not shown the room.
 
 Owner, 2026-12-31, asked whether to build a small menu that wakes a player
 who is out of character: "I don't think a new menu makes sense. The game

@@ -1358,6 +1358,71 @@ def _tell_it_to_reconnect(account: Any, connection: Any) -> None:
             f"reconnect (#4012).")
 
 
+def _out_of_archived_sleeves(account: Any, connections: list) -> list:
+    """
+    Take out of its body each of *connections* that a restart has put
+    back in an archived sleeve (#4015). Returns those taken out.
+
+    A player's character dies: the game takes the player out of the
+    body, archives it and opens the respawn menu. None of that is told
+    to the Portal. If the Server then restarts on a record from before
+    the death, Evennia puts the connection back in the body that record
+    names, with no hook and no access check (`ServerSession.at_sync`),
+    so the refusal of archived sleeves in `Account.puppet_object`
+    (#3990) is never asked. The record is that old when the death
+    finished in the moment after a reload's hand-over, or when the
+    Server died some time after the death. The player was then inside
+    the archived body with no respawn menu and nothing on screen, until
+    they reconnected.
+
+    Owner, 2027-01-01, shown that case and what would change (after a
+    restart, the game checks for a connection sitting in an archived
+    body, takes it out, and opens the respawn menu as a login would),
+    and asked "Shall I narrow #4015 to the dead-character case and
+    close the other cases as Evennia's own behaviour?": "Yes."
+
+    Taken out here with Evennia's own `unpuppet_object`; the placing
+    that follows then finds the connection in no body and treats it as
+    any other. Whichever account it is and whoever the sleeve belongs
+    to: an archived sleeve is not woken, whichever door asks. The
+    body's own leaving hook runs, so an archived body that stood in
+    Limbo goes off the grid, as it does when a sleeve is archived with
+    somebody still in it.
+    """
+    from evennia.utils import logger
+
+    taken_out = []
+    for connection in connections:
+        body = connection.puppet
+        if body is None or not getattr(body, "is_archived", False):
+            continue
+        account.unpuppet_object(connection)
+        taken_out.append(connection)
+        logger.log_info(
+            f"Account #{account.id} came back from the restart in an "
+            f"archived sleeve (#{body.id}) and was taken out of it "
+            f"(#4015).")
+    return taken_out
+
+
+def _show_it_is_out_of_character(account: Any, connection: Any) -> None:
+    """Show *connection* its account's out-of-character screen: it has
+    been taken out of an archived sleeve and its account is one that is
+    not placed (staff). Not among the cases put to the owner, which was
+    a player. A failure in the showing is logged and goes no further."""
+    from evennia.utils import logger
+
+    from typeclasses.accounts import characters_listed
+    try:
+        account.msg(account.at_look(target=characters_listed(account),
+                                    session=connection),
+                    session=connection)
+    except Exception:  # noqa: BLE001 — a courtesy must not stop the rest
+        logger.log_trace(
+            f"The out-of-character screen could not be shown to account "
+            f"#{account.id} after the restart (#4015).")
+
+
 def place_connections_after_a_restart() -> tuple:
     """
     Put the connections that a restart of the Server left out of
@@ -1383,6 +1448,11 @@ def place_connections_after_a_restart() -> tuple:
     the reload. His answer to the four: "Your recommmendation is fine
     but situation 3 should never occur, no?" (Situation 3 was an account
     with two living sleeves, #4005.)
+
+    **First**, a connection the restart has put back in an archived
+    sleeve is taken out of it (`_out_of_archived_sleeves`, #4015), for
+    every account. It is then in no body, and is placed or left like
+    any other.
 
     **Who is placed.** A connected account of the game's own kind that
     has no menu, has a connection in no body, and has no `ooc` command
@@ -1414,7 +1484,9 @@ def place_connections_after_a_restart() -> tuple:
     case was a player at the menu; this narrowing was not put to him.)
     `ooc` is a staff command (#4000), so players are placed and staff
     are left. (With stock Evennia's `ooc`, which every account with
-    the Player permission may use, nobody would be.)
+    the Player permission may use, nobody would be.) A connection of
+    such an account that was taken out of an archived sleeve is shown
+    its out-of-character screen, and left there.
 
     Each account is asked under its decant lock (`decanting`), as a
     login is: the website may be building its sleeve at that moment. A
@@ -1426,15 +1498,23 @@ def place_connections_after_a_restart() -> tuple:
 
     **What it can rely on.** After a reload or a reset Evennia puts
     each connection back in the body it was in: the Server hands the
-    Portal that record as it stops. After a Server that died under a
-    Portal that stayed up, the Portal's record is as old as the last
-    reload: a connection can come back in no body though it was
-    playing, or in a body it has left since. The first is placed here
-    like any other. The second is not looked for: a connection Evennia
-    has put back in a body it should not be in, an archived sleeve
-    among them, is left there, and so is another window of the same
-    account that came back in no body (#4015, which lists what else a
-    start of that kind leaves).
+    Portal that record as it stops, and a waking or a leaving by itself
+    tells the Portal nothing. After a Server that died under a Portal
+    that stayed up, the Portal's record is as old as the last reload: a
+    connection can come back in no body though it was playing, or in a
+    body it has left since. The first is placed here like any other.
+    Of the second, one kind is put right: an archived sleeve
+    (`_out_of_archived_sleeves`, below).
+
+    The rest is how stock Evennia restores connections after a stop it
+    does not design for, and is left as Evennia leaves it. Owner,
+    2027-01-01 (#4015): "Is there a method to Evennia's path? We want
+    to respect vanilla evennia, do we not?", and to "Shall I narrow
+    #4015 to the dead-character case and close the other cases as
+    Evennia's own behaviour?": "Yes." So a connection that comes back
+    in a living body it had left is left there, with another window of
+    the same account that came back in no body; and a body keeps the
+    ids of connections that are no longer in it.
     """
     import evennia
     from evennia.utils import logger
@@ -1449,11 +1529,16 @@ def place_connections_after_a_restart() -> tuple:
             continue
         asked.add(account.id)
         try:
+            connections = list(account.sessions.all())
+            taken_out = _out_of_archived_sleeves(account, connections)
             if account.ndb._evmenu is not None:
                 continue
-            connections = list(account.sessions.all())
             in_no_body = [s for s in connections if not s.puppet]
-            if not in_no_body or _may_step_out_of_character(account):
+            if not in_no_body:
+                continue
+            if _may_step_out_of_character(account):
+                for connection in taken_out:
+                    _show_it_is_out_of_character(account, connection)
                 continue
             with decanting(account):
                 living, archived = account._sleeves_split()
