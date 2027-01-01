@@ -19,7 +19,8 @@ What is pinned here:
   for any account, with a list or with none stored.
 * **The game's readers write nothing**: the split into living and
   archived sleeves and everything built on it (the site's header asks it
-  on every page), the question whether a sleeve is in other hands, the
+  on every page a logged-in account loads), the question whether a
+  sleeve is in other hands, the
   atlas, and the website's character pages.
 * **No page of the game's inherits Evennia's list of an account's
   characters**, which reads through the handler. The Manage Sleeves page
@@ -231,8 +232,20 @@ class TheWebsitesCharacterPages(_Listed):
             self.page(pages.CharacterManageView).get_queryset)
         self.assertEqual(sorted(body.id for body in found),
                          sorted([self.char1.id, self.char2.id]))
-        self.assertEqual(
-            list(found), sorted(found, key=pages._sleeve_sort_key))
+
+    def test_the_manage_page_is_in_order_of_lineage_and_numeral(self):
+        """With names whose order by text is the other way round: "IX"
+        comes before "V" as text, and after it as a numeral."""
+        self.char2.key = "Laszlo IX"
+        self.char1.key = "Laszlo V"
+        by_text = list(pages.OwnCharacters.get_queryset(
+            self.page(pages.CharacterManageView)))
+        self.assertEqual([body.key for body in by_text],
+                         ["Laszlo IX", "Laszlo V"],
+                         "harness: the two orders must differ")
+        found = self.page(pages.CharacterManageView).get_queryset()
+        self.assertEqual([body.key for body in found],
+                         ["Laszlo V", "Laszlo IX"])
 
     def test_the_manage_page_lists_only_the_accounts_own(self):
         found = self.page(pages.CharacterManageView).get_queryset()
@@ -262,7 +275,11 @@ class TheWebsitesCharacterPages(_Listed):
     def test_no_page_of_the_games_inherits_evennias_list(self):
         """Every page the game defines over Evennia's character pages
         answers `get_queryset` with something other than
-        `CharacterMixin`'s, which reads through the handler."""
+        `CharacterMixin`'s, which reads through the handler.
+
+        This does not see a page whose own `get_queryset` calls
+        `super()` into Evennia's, which is how the Manage Sleeves page
+        read it. Counting writes does: the tests above."""
         ours = [cls for cls in vars(pages).values()
                 if isinstance(cls, type) and issubclass(cls, CharacterMixin)
                 and cls.__module__ == pages.__name__]

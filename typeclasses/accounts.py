@@ -347,7 +347,8 @@ class Account(DefaultAccount):
         (accounts accumulate archived sleeves forever; actives are capped by
         MAX_NR_CHARACTERS). The order of the account's list is preserved.
         The list is read without writing it (`characters_listed`, #4009):
-        this runs for the site's header on every page, on a web thread.
+        this runs for the site's header on every page a logged-in
+        account loads, on a web thread.
 
         Self-healing: the few tag-active sleeves are verified against the
         legacy ``db.archived`` attribute — a True without the tag (pre-index
