@@ -424,8 +424,8 @@ class CharacterCreateView(EvenniaCharacterCreateView):
             )
         else:
             # More than one (staff): there is no one sleeve to name. (The
-            # telnet menu wakes them in the one played last, #4005; a
-            # page wakes nobody.)
+            # telnet menu wakes them in the newest, #4005; a page wakes
+            # nobody.)
             messages.warning(request, "You already have living sleeves.")
         return HttpResponseRedirect(self.success_url)
 

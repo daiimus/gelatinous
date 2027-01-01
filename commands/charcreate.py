@@ -956,15 +956,22 @@ def already_decanted(caller, raw_string, **kwargs):
 
     Every connection that is at the menu is woken in the sleeve
     (`_wake_in`). With several living sleeves, which staff may hold, it
-    is the one a login wakes the account in: the one played last
-    (`Account.sleeve_to_wake`, #4005).
+    is the newest (`Account.newest_sleeve`, #4005): the one that was
+    decanted, at the website while this menu sat open or by the step
+    that has just failed. It is not the one a login would pick, the
+    sleeve played last: staff whose other sleeve was played last would
+    be told that one "has already been decanted" for them and put in
+    it, and the new sleeve would go unmentioned. Once woken here, the
+    new sleeve is the one played last.
 
     With no living sleeve at all (it was archived in the moment since
-    the question was asked) nothing is said and nothing is cleared: the
-    menu closes as one that was abandoned does, and the next login opens
-    it again.
+    the question was asked) this step says nothing, and the pointer to
+    the dead sleeve is kept. The menu's own notes are cleared and the
+    menu closes, which disconnects the connection that typed with
+    "Sleeve decantation incomplete", as an abandoned menu does
+    (`_charcreate_exit_callback`). The next login opens the menu again.
     """
-    char = caller.sleeve_to_wake(caller.active_sleeves)
+    char = caller.newest_sleeve(caller.active_sleeves)
     _cleanup_charcreate_ndb(caller)
     if char is None:
         return None

@@ -183,8 +183,9 @@ list is archived it is shown as before, since stock Evennia answers an empty
 list with "You don't have a character yet. Use charcreate.". A sleeve that is
 to be woken again is unarchived first. `puppet_object` also notes each body it
 wakes as the account's last (`db._last_puppet`), which is what `ic` with no
-name follows, and what a login follows for an account with several living
-sleeves (#4005). Stock `ic` notes whatever body it was asked for, refused or not,
+name follows. A waking in one of the account's own sleeves is also noted
+as `db.sleeve_played_last`, which is what a login follows for an account
+with several living sleeves (#4005). Stock `ic` notes whatever body it was asked for, refused or not,
 so after a refused `ic <archived sleeve>`, `ic` with no name is refused too
 until a living sleeve is named. `look <name>` while out of character still
 shows an archived sleeve's appearance. Whether players keep stock `ooc` and

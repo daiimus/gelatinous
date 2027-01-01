@@ -428,20 +428,22 @@ class LoggingInAlone(_Stage):
         self.assertEqual(len(gone.data_out.call_args_list), sent,
                          "something was sent to the connection that dropped")
 
-    def test_with_several_living_sleeves_they_are_woken_in_the_one_played_last(self):
-        # #4005. Until then the list was shown and nobody was woken.
+    def test_with_several_living_sleeves_they_are_woken_in_the_newest(self):
+        # #4005. Until then the list was shown and nobody was woken. The
+        # newest is the one that was decanted while the menu sat open;
+        # the one played last is not asked here.
         self.player.permissions.add("Developer")      # staff may hold several
         gone = self.opens_the_first_character_menu()
         self.drop(gone)
         played = self.made_on_the_website("Web Made I")
-        self.made_on_the_website("Web Other I")
-        self.player.db._last_puppet = played
+        newest = self.made_on_the_website("Web Other I")
+        self.player.db.sleeve_played_last = played
 
         back = self.log_in()
 
-        self.assert_ended_in(played, back)
+        self.assert_ended_in(newest, back)
         self.assertFalse(self.shown(back, SEVERAL), self.texts_sent_to(back))
-        self.assertFalse(self.shown(back, "Web Other I"),
+        self.assertFalse(self.shown(back, "Web Made I"),
                          self.texts_sent_to(back))
 
     def test_control_staff_with_a_decant_still_to_make_keep_their_menu(self):

@@ -438,44 +438,59 @@ class StaffAreAnsweredLikeAnyoneElse(_RespawnDoor):
                          [mock.call(self.session, body), mock.call(self.session, body)])
         self.assertTrue(self.heard("A sleeve has already been decanted for you"), self.seen)
 
-    def _woken_in_the_one_played_last(self, which):
+    def test_with_several_living_sleeves_they_are_woken_in_the_one_that_was_decanted(self):
         # #4005. Until then they were shown the list and woken in none.
-        sleeves = [self.finished_on_the_website(),
-                   self.finished_on_the_website("Web Made Too I")]
-        last = sleeves[which]
-        self.account.db._last_puppet = last
+        # Their other sleeve was played last. It is not the one the line
+        # names, and not the one they wake in: it was not decanted for
+        # them.
+        other = self.finished_on_the_website("Web Other I")
+        decanted = self.finished_on_the_website("Web Made I")
+        self.account.db.sleeve_played_last = other
+        self.account.db._last_puppet = other
         self.pick()
         self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
         self.assertEqual(self.bodies_named("Ilse Varga I"), 0)
-        self.puppet.assert_called_once_with(self.session, last)
+        self.puppet.assert_called_once_with(self.session, decanted)
         self.assertTrue(self.heard(
-            f"A sleeve has already been decanted for you: |c{last.key}"),
+            "A sleeve has already been decanted for you: |cWeb Made I"),
             self.seen)
+        self.assertFalse(self.heard("Web Other I"), self.seen)
         self.assertFalse(self.heard("You already have living sleeves"),
                          self.seen)
 
-    def test_with_several_living_sleeves_they_are_woken_in_the_one_played_last(self):
-        self._woken_in_the_one_played_last(0)
-
-    def test_with_several_the_one_played_last_may_be_the_newer(self):
-        self._woken_in_the_one_played_last(1)
-
-    def test_with_several_and_none_played_they_are_woken_in_the_newest(self):
-        self.finished_on_the_website()
-        newest = self.finished_on_the_website("Web Made Too I")
-        self.account.db._last_puppet = None
+    def test_a_decant_whose_last_step_fails_ends_in_the_sleeve_it_made(self):
+        # Staff owed a respawn beside another living sleeve, which was
+        # played last. The sleeve is made, the waking fails, and the
+        # closing step tries again: in the sleeve that was made.
+        other = self.living_sleeve("Web Other I")
+        self.account.db.sleeve_played_last = other
+        self.account.db._last_puppet = other
+        self.assertFalse(charcreate._has_its_sleeve_already(self.account))
         self.pick()
+        self.puppet.side_effect = [RuntimeError("boom"), None]
         self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
-        self.puppet.assert_called_once_with(self.session, newest)
+        made = ObjectDB.objects.get(db_key="Ilse Varga I")
+        self.assertEqual(self.puppet.call_args_list,
+                         [mock.call(self.session, made),
+                          mock.call(self.session, made)])
+        self.assertTrue(self.heard(
+            "A sleeve has already been decanted for you: |cIlse Varga I"),
+            self.seen)
+        self.assertFalse(self.heard("Web Other I"), self.seen)
 
-    def test_with_no_living_sleeve_left_the_closing_step_says_and_clears_nothing(self):
+    def test_with_no_living_sleeve_left_the_closing_step_says_nothing_and_keeps_the_pointer(self):
         # Reached only if the sleeve goes (it is archived on the website)
-        # in the moment after the question was asked.
+        # in the moment after the question was asked. The menu's own
+        # notes are cleared; what the menu's closing then does (it
+        # disconnects the connection that typed, as for any menu
+        # abandoned with no sleeve) is EvMenu's exit callback, not this
+        # step.
         self.assertEqual(self.account.db.last_character, self.old)
         self.assertIsNone(charcreate.already_decanted(self.account, ""))
         self.assertEqual(self.seen, [])
         self.puppet.assert_not_called()
         self.assertEqual(self.account.db.last_character, self.old)
+        self.assertIsNone(self.account.ndb.charcreate_data)
 
     def test_control_a_respawn_still_owed_beside_another_living_sleeve_is_made(self):
         # Staff may hold several sleeves. One dying while another lives is

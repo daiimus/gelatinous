@@ -34,12 +34,13 @@ system-to-player messaging should follow these rules.
      that sleeve (#3982; see "A menu left open while a later sleeve is
      archived").
    - Exactly one live sleeve → auto-puppet.
-   - Two or more → auto-puppet in the one the account played last
-     (`Account.sleeve_to_wake`, #4005; see "Several living sleeves").
+   - Two or more → auto-puppet in the one of them the account played
+     last (`Account.sleeve_to_wake`, #4005; see "Several living
+     sleeves").
    - A live sleeve with a character menu still attached that has nothing
      left to ask, and nobody else connected on the account → the menu is
      ended first: it says a sleeve has already been decanted and wakes
-     them in it, with several in the one played last (#3986; see "A
+     them in it, with several in the newest (#3986; see "A
      menu left open while the sleeve is made elsewhere").
 
    It also re-sends the non-puppeting preamble Evennia's default owns:
@@ -155,7 +156,8 @@ when it does not simply succeed:
   finishes its respawn on the website and then picks a sleeve in the menu
   still open, with the recommendation that the menu treats staff the same
   as everyone: "You may." With several living sleeves the menu wakes them
-  in the one played last (#4005). One staff case still decants: a respawn owed while the
+  in the newest, the one that was decanted (#4005; see "Several living
+  sleeves"). One staff case still decants: a respawn owed while the
   account holds another living sleeve, since staff may hold several.
 - **The sleeve was made and a later step failed** (the move, the banner,
   the puppet). The error is shown and the menu ends the same way, in the
@@ -170,26 +172,51 @@ own it is answered by the second case and woken in that sleeve.
 
 An account may hold one living sleeve. Staff are exempt from the limit,
 and staff can give a player's account a second by hand (unarchive one, or
-make one). An account with several is woken in the one it played last
-(`Account.sleeve_to_wake`, which reads `db._last_puppet`; `puppet_object`
-notes every body it wakes there): at a login, and at the end of a
-character menu that finds the account has its sleeve already
-(`already_decanted`, which says "A sleeve has already been decanted for
-you: NAME." of that one). Evennia's own login does the same when it puts
-a player straight into a character. No list is shown; the list of an
-account's sleeves is what `ooc` shows, and Manage Sleeves on the website.
+make one). No list of them is shown at a login or at the end of a menu;
+the list is what `ooc` shows, and Manage Sleeves on the website.
 
-Owner, 2026-12-31: "The game design should be setup in such a fashion
-where ic/ooc isn't ever required to be entered." Shown an account with
-two living sleeves that logs in, is shown a list of them and picks with
-`ic <name>`, as the third of four cases, with the recommendation that the
-game wakes it in the sleeve it played last: "Your recommmendation is fine
-but situation 3 should never occur, no?" Answered: for a player it should
-not (two decants at once no longer make two sleeves, #4002); this is for
-when staff's hand causes it, and for staff accounts.
+Owner, 2026-12-31, asked whether to build a small menu that wakes a player
+who is out of character: "I don't think a new menu makes sense. The game
+design should be setup in such a fashion where ic/ooc isn't ever required
+to be entered. Mind you, this would be subject to change." Then shown four
+cases with a recommendation for each. The third: an account with two
+living sleeves logs in, is shown a list of them and picks with
+`ic <name>`; recommended, that the game wakes it in the sleeve it played
+last. His answer to the four: "Your recommmendation is fine but situation
+3 should never occur, no?" Answered: for a player it should not (two
+decants at once no longer make two sleeves, #4002); this is for when
+staff's hand causes it, and for staff accounts.
 
-When the sleeve played last is not among the living ones (it died, or
-none of them was ever played) it is the newest. Not put to the owner.
+**A login** wakes the account in the sleeve of its own that it played
+last (`Account.sleeve_to_wake`). That is `db.sleeve_played_last`, which
+`Account.puppet_object` writes when the account wakes in one of its own
+sleeves, and at no other time. Evennia's own note, `db._last_puppet`, is
+not used for this: Evennia also writes it when an account's first
+character is made, when stock `ic` is refused, and for any body staff step
+into.
+
+- When there is no note, or the sleeve it names is not among the living
+  (it died, or was removed), the newest is woken. Not put to the owner.
+  An account that had several living sleeves before this was built has no
+  note until it next wakes in one.
+- A dying sleeve counts as living until its death is recorded, as it does
+  for an account with one sleeve: if it was played last, the login wakes
+  the account in it.
+- If another account is in the chosen sleeve, the waking is refused with
+  Evennia's line and the account is woken in none, as an account with one
+  sleeve is. 📋 UNBUILT (#4011: the sleeve's own account takes it).
+- A login does not wait for a sleeve the website is still building.
+  📋 UNBUILT (#4006).
+
+**The end of a character menu** that finds the account has its sleeve
+already (`already_decanted`) wakes it in the newest living sleeve
+(`Account.newest_sleeve`): the one that was decanted, on the website while
+the menu sat open or by the step that has just failed. It says "A sleeve
+has already been decanted for you: NAME." of that one. It is not the
+sleeve played last: staff who respawn while another of their sleeves was
+played last would be told that other sleeve had been decanted for them.
+Once woken there, the new sleeve is the one played last. Not put to the
+owner.
 
 The website wakes nobody, so its answer for an account with several is
 unchanged: "You already have living sleeves."
@@ -312,7 +339,7 @@ It is asked in two places:
   attached, the login would put the player in the sleeve while the menu
   went on taking every line they typed that was not an exit. The menu is
   ended at the login, before anything is typed, with the same line; with
-  several living sleeves they are woken in the one played last. Not put to
+  several living sleeves they are woken in the newest. Not put to
   the owner: he was shown the first line typed, and this is earlier.
 
 With another connection on the account at the login, the menu is left
@@ -444,7 +471,7 @@ this order: `last_character`, the flag that marks the sleeve archived,
   menu, or a lone login with the menu still attached, is answered by
   `already_decanted`, which clears the pointer too and wakes the player
   in the sleeve that is being shelved (staff with several living sleeves
-  are shown the list). An account that the shelve then leaves with no
+  are woken in the newest of them, #4005). An account that the shelve then leaves with no
   living sleeve has an empty pointer until its next login in the game,
   which restores it from the archived sleeves (`at_post_login`); until
   then the website offers it the first-character form.
