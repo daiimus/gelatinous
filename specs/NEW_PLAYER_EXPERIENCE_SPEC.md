@@ -352,11 +352,12 @@ end of the character menu, and staff's `ic` for a sleeve of their own.
   (`MSG_SLEEVE_TAKEN_BACK`) and is then shown its account's
   out-of-character screen. In practice that is staff. Not put to the
   owner.
-- **A menu, an editor or a pager open on the body** (`describe`, `bug`, a
-  long `help`) is closed first: Evennia keeps it on the body, where it
-  would take lines the sleeve's own account typed. Not found: an editor
-  opened as persistent (stock `@desc/edit`), after a reload; Evennia then
-  keeps it as stored attributes and rebuilds it at the next line.
+- **Whatever is open on the body** (a menu, an editor, a pager, a
+  question that waits for one line: `describe`, `bug`, a long `help`,
+  what a staff command asks) is closed first: Evennia keeps it on the
+  body, where it would take lines the sleeve's own account typed. What
+  is closed, and how, is under "When the last connection leaves", in
+  Puppet lifecycle messages.
 
 **Who is put out** is every connection that is in the body and belongs to
 another account, whosever name the body carries. Ordinarily that is one
@@ -397,8 +398,8 @@ account in it** (a Server that died; a connection that dropped while the
 Server was down): the name is taken off and the waking is an ordinary
 one. Nobody is told, and nobody is put out of anything. Left on, Evennia
 refuses the sleeve to its own account for as long as that other account
-is connected anywhere. A menu, an editor or a pager left open on such a
-body is closed when nobody at all is in it. (The body may have stood in
+is connected anywhere. Whatever was left open on such a body is closed
+when nobody at all is in it. (The body may have stood in
 its room all that time with nobody in it; the room is told it stirs.)
 
 **If the waking is then refused or fails** (Evennia's limit of one body at
@@ -916,10 +917,11 @@ unfinished text is lost, as it is at a restart). Told that the third is
 the one with a real cost, and asked "Shall I make the game close whatever
 is open on a character when its last connection leaves?": "Makes sense."
 
-A menu, an editor and a pager are each closed as its own way out closes
-it: a menu runs what it runs on exit, and an editor is left without
-saving, so a report half typed into `bug` is not filed, also when the
-editor was left at its question whether to save. What a closing would say
+A menu and an editor are each closed as its own way out closes it: a
+menu runs what it runs on exit, and an editor is left without saving, so
+a report half typed into `bug` is not filed, also when the editor was
+left at its question whether to save. A pager and a question are taken
+off the body and nothing more. What a closing would say
 reaches nobody: the connection is already out of the body. While another
 window of the account is still in the sleeve, what is open stays open.
 The hook is the same however the last connection leaves: a window that
@@ -931,8 +933,8 @@ them. A question that waits for one line is dropped unanswered; on a
 body only stock staff commands ask one (`destroy` before it destroys;
 `py` alone, a console that takes every line as code). And an editor that
 stock `desc/edit`, `py/edit` or `sethelp/edit` opened is closed too,
-with its text: those are kept across a restart of the Server, so a
-dropped connection now loses what a restart would have kept.
+with its text: those are kept across a reload of the Server, so a
+dropped connection now loses what a reload would have kept.
 
 **A connection that joins** a sleeve its account is already in (a second
 window: by logging in, by staff's `ic` from out of character, or as the other

@@ -301,7 +301,8 @@ class ABugReportHalfTyped(_Windows):
         super().setUp()
         filing = mock.patch("commands.CmdBug.CmdBug.create_github_issue")
         calling = mock.patch("commands.CmdBug._run_github_call")
-        self.filed, self.called = filing.start(), calling.start()
+        filing.start()
+        self.called = calling.start()
         self.addCleanup(filing.stop)
         self.addCleanup(calling.stop)
 
@@ -320,7 +321,9 @@ class ABugReportHalfTyped(_Windows):
         return session
 
     def assertNotFiled(self):
-        self.assertEqual(self.filed.call_count, 0)
+        """The call that files a report was not started. (What it would
+        run is a Mock too, only so that nothing here can reach the
+        network.)"""
         self.assertEqual(self.called.call_count, 0)
 
     def test_control_saving_is_what_files_it(self):
@@ -456,9 +459,17 @@ class AnEditorKeptAcrossARestart(_Windows):
 
     def as_after_a_reload(self):
         """A reload clears what is kept in memory and keeps what is
-        stored: the values, and the command set."""
+        stored: the values, and the command set, which the body's
+        command sets are then built from again."""
         self.sleeve.nattributes.remove("_eveditor")
+        self.sleeve.cmdset.update(init_mode=True)
         self.assertEqual(self.what_is_open(), ["EvEditorCmdSet"])
+
+    def assertNothingStored(self):
+        """Nothing of the editor would come back at the next reload."""
+        self.assertEqual(self.stored(), [])
+        self.sleeve.cmdset.update(init_mode=True)
+        self.assertNothingOpen()
 
     def stored(self):
         return [name for name in EDITOR_STORED
@@ -477,7 +488,7 @@ class AnEditorKeptAcrossARestart(_Windows):
         self.a_stored_editor(session)
         self.window_closes(session)
         self.assertNothingOpen()
-        self.assertEqual(self.stored(), [])
+        self.assertNothingStored()
 
     def test_after_a_reload_it_is_closed_with_what_was_stored(self):
         session = self.player_in_the_sleeve()
@@ -485,7 +496,7 @@ class AnEditorKeptAcrossARestart(_Windows):
         self.as_after_a_reload()
         self.window_closes(session)
         self.assertNothingOpen()
-        self.assertEqual(self.stored(), [])
+        self.assertNothingStored()
         self.a_first_line_answered_as_a_command(
             self.player_in_the_sleeve(sessid=81))
         self.assertIsNone(self.sleeve.db.saved_by_the_test_editor)

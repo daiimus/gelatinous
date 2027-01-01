@@ -216,20 +216,26 @@ def close_what_is_open_on(obj) -> None:
     fails to close is logged.
 
     Then every command set of these kinds is taken off the object, and
-    every value Evennia keeps them under, whether or not a way out
-    above did it. That is all the closing a pager and a question get: a
-    pager has nothing of the game's to run on its way out, and Evennia
-    has no call that closes a question, which is dropped unanswered. It
-    also covers the editor's own question, which the editor's way out
-    leaves on the object (answered by any line but "no", it saves); a
-    menu or an editor that failed to close; and an editor opened as
-    persistent, after a reload. Evennia keeps that one as stored values
-    and a stored command set and rebuilds it at the next line typed.
+    the value Evennia reaches each by (the five named above), whether
+    or not a way out above did it. That is all the closing a pager and
+    a question get: a pager has nothing of the game's to run on its way
+    out, and Evennia has no call that closes a question, which is
+    dropped unanswered. It also covers the editor's own question, which
+    the editor's way out leaves on the object (answered by any line but
+    "no", it saves); a menu or an editor that failed to close; and an
+    editor opened as persistent, after a reload. Evennia keeps that one
+    as stored values and a stored command set and rebuilds it at the
+    next line typed.
     Stock `desc/edit`, `py/edit` and `sethelp/edit`, which staff have,
     open theirs that way; the game's own commands open none.
 
     Not looked for: staff's interactive batch runner
-    (`batchcommand/interactive`), whose commands a player cannot use.
+    (`batchcommand/interactive`), whose commands a player cannot use;
+    and what a menu whose way out failed, or one opened as persistent,
+    leaves beside its command set (`ndb._menutree`, and the stored
+    tree of a persistent one). Nothing reads those once the command
+    set is off, and neither the game nor a stock command opens a menu
+    as persistent.
 
     The names are Evennia's own (utils/evmenu.py, eveditor.py and
     evmore.py, 6.1.0).
@@ -722,16 +728,16 @@ class Account(DefaultAccount):
         There is nobody to put out or to tell. The name is taken off
         and the waking is an ordinary one. (Left on, Evennia refuses the
         sleeve to its own account for as long as that account is
-        connected anywhere.) A menu, an editor or a pager left open on
-        a body nobody is in is closed: it would take the first line its
-        own account typed.
+        connected anywhere.) Whatever was left open on a body nobody is
+        in is closed (`close_what_is_open_on`): it would take the first
+        line its own account typed.
 
         **Connections of other accounts in it**, whichever account each
         belongs to and whosever name the body carries: the sleeve
         changes hands.
 
-        - A menu, an editor or a pager that is open on the body is
-          closed.
+        - Whatever is open on the body is closed
+          (`close_what_is_open_on`).
         - Each of those connections is told why
           (`MSG_SLEEVE_TAKEN_BACK`) and put out, through its own
           account.
