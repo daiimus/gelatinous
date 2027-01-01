@@ -607,7 +607,6 @@ class CmdArmor(Command):
         # The lines are built flush left. When the view is centred, each
         # window gets them padded for its own width at the end (#3998).
         header_width = len(header_line)
-        line_padding = ""
 
         output_lines.append(header_line)
         output_lines.append("")  # Blank line after header
@@ -656,11 +655,11 @@ class CmdArmor(Command):
                 # Simple horizontal stem to item
                 stem = "──────"
 
-                output_lines.append(line_padding + loc_box_top)
+                output_lines.append(loc_box_top)
                 output_lines.append(
-                    line_padding + loc_box_mid + stem + " " + item_text
+                    loc_box_mid + stem + " " + item_text
                 )
-                output_lines.append(line_padding + loc_box_bot)
+                output_lines.append(loc_box_bot)
 
             else:
                 # Multiple items - tree structure with branches
@@ -695,30 +694,27 @@ class CmdArmor(Command):
 
                     if is_first:
                         # First item - show location box with stem and branch
-                        output_lines.append(line_padding + loc_box_top)
+                        output_lines.append(loc_box_top)
                         output_lines.append(
-                            line_padding
-                            + loc_box_mid
+                            loc_box_mid
                             + "──┬──"
                             + "  "
                             + item_text
                         )
                         output_lines.append(
-                            line_padding + loc_box_bot + "  │"
+                            loc_box_bot + "  │"
                         )
                     elif is_plate:
                         # Plate sub-item - already has tree chars
                         output_lines.append(
-                            line_padding
-                            + blank_space
+                            blank_space
                             + "       "
                             + item_text
                         )
                     elif is_last:
                         # Last item - final branch with └──
                         output_lines.append(
-                            line_padding
-                            + blank_space
+                            blank_space
                             + "  └──"
                             + "  "
                             + item_text
@@ -726,8 +722,7 @@ class CmdArmor(Command):
                     else:
                         # Middle item - branch with ├──
                         output_lines.append(
-                            line_padding
-                            + blank_space
+                            blank_space
                             + "  ├──"
                             + "  "
                             + item_text
@@ -737,7 +732,7 @@ class CmdArmor(Command):
                             idx + 1
                         ].get("is_plate", False):
                             output_lines.append(
-                                line_padding + blank_space + "  │"
+                                blank_space + "  │"
                             )
 
             # Blank line after each location

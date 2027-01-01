@@ -9,7 +9,7 @@ crosses at intersections.
 from evennia.utils.evtable import EvTable
 from evennia.utils.ansi import ANSIString
 
-from world.utils.layout import get_terminal_width
+from world.utils.layout import DEFAULT_WIDTH
 
 
 class BoxTable(EvTable):
@@ -126,19 +126,18 @@ class BoxTable(EvTable):
         
         return table_str
     
-    def center_on_screen(self, screen_width=None, session=None):
+    def center_on_screen(self, screen_width=DEFAULT_WIDTH):
         """
-        Center the entire table on screen.
-        
-        Args:
-            screen_width (int, optional): Width to center within. If None, auto-detect
-            session: Evennia session for width detection
-            
+        Center the entire table in a window *screen_width* wide.
+
+        The width is the caller's to give. A table sent to a character
+        is rendered for each of its windows by
+        `world.utils.layout.msg_each_window`, which hands each window's
+        width in; this method does not measure a session itself (#3998).
+
         Returns:
             str: Centered table output
         """
-        if screen_width is None:
-            screen_width = get_terminal_width(session)
         
         # Get the table output (without header, we'll add it after centering)
         has_header = self._header_title is not None

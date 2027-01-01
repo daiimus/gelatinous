@@ -57,8 +57,8 @@ def center_text(text: str, width: Optional[int] = None, session: Any = None) -> 
     *session*'s), by what shows of it: colour codes are not counted.
 
     Lines are padded on the left only, in one column less than the
-    window, the way the death curtain is drawn. An empty line stays
-    empty.
+    window, the way the death curtain is drawn. A line with nothing
+    showing (empty, or only spaces) becomes an empty line.
     """
     if width is None:
         width = get_terminal_width(session)
@@ -76,14 +76,17 @@ def center_text(text: str, width: Optional[int] = None, session: Any = None) -> 
 def windows_of(character: Any) -> List[Tuple[Any, int]]:
     """
     The windows *character* is being played from, as (session, width)
-    pairs in the order they joined. With nobody connected, one pair:
-    no session and the default width, so that a caller still builds and
-    sends its text once, as it always did.
+    pairs in the order the body lists them (normally the order they
+    joined; Evennia does not promise it). With nobody connected, one
+    pair: no session and the default width, so that a caller still
+    builds and sends its text once, as it always did.
 
     Pairs, not a mapping: two windows from one address compare, and
     hash, as equal.
     """
-    sessions = character.sessions.all()
+    # Counted, not asked for its truth: a handler that answers with
+    # something other than a list still means "these sessions".
+    sessions = list(character.sessions.all())
     if not sessions:
         return [(None, DEFAULT_WIDTH)]
     return [(session, get_terminal_width(session)) for session in sessions]

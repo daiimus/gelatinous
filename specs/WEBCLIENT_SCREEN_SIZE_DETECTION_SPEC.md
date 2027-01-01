@@ -109,7 +109,7 @@ goes through that module:
 | Screen | How it uses the width |
 |---|---|
 | the `armor` tables (`commands/CmdArmor.py`, `world/utils/boxtable.py`) | `msg_each_window` |
-| the character sheet (`stats`) and the residence report (`commands/CmdCharacter.py`) | `msg_centered` |
+| the character sheet (`stats`) and the `memory` report (`commands/CmdCharacter.py`) | `msg_centered` |
 | the dying messages (`typeclasses/death_progression.py`) | `msg_centered` |
 | the death curtain (`typeclasses/curtain_of_death.py`) | `windows_of`: one curtain for each window |
 

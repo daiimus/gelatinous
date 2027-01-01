@@ -23,14 +23,22 @@ What is pinned here:
   nobody is connected; `msg_centered`.
 * **With two connections in one sleeve, 160 and 100 wide, the wider one
   first**, each of these reaches each window once, laid out for that
-  window: the `stats` panel, an `armor` table, the dying messages at the
-  start and at the end of the death window.
+  window: the `stats` panel, the `memory` report, each `armor` view (the
+  list, the coverage map, the effectiveness matrix, the comprehensive
+  view), the dying messages at the start and at the end of the death
+  window.
 * **The death curtain** is drawn once for each window, as wide as that
   window; each is sent its own frames; the animation runs as long as the
-  longer one; a window that has left the body is sent nothing.
+  longer one; a window that has left the body is sent nothing; a window
+  that arrives while it runs (the player's own, back after a drop) is
+  drawn one and sent it from the frame the animation has reached.
 * **With one connection, or none,** each is as it was.
-* **No screen measures the first connection any more**: the modules that
-  did carry no `sessions.all()[0]` for a width.
+* **No screen measures the first connection any more**, by the spelling
+  the old code used (`sessions.all()[0]`, `sessions[0]`). That is a
+  search for a string and another spelling would pass it; the tests
+  above are what hold each screen. `typeclasses/death_progression.py`
+  still takes the first of an ACCOUNT's sessions, to ask whether the
+  account is connected at all, which is not a width.
 
 Harness notes: a real account and real sessions logged in through the
 session handler. `EvenniaTest` stands a Mock in for the session handler's
@@ -49,7 +57,7 @@ from evennia.server.serversession import ServerSession
 from evennia.utils.test_resources import EvenniaTest
 
 from commands.CmdArmor import CmdArmor
-from commands.CmdCharacter import CmdStats
+from commands.CmdCharacter import CmdMemory, CmdStats
 from typeclasses.characters import Character
 from typeclasses.curtain_of_death import DeathCurtain
 from typeclasses.death_progression import DeathProgressionScript
@@ -112,6 +120,16 @@ class TheCore(EvenniaTest):
     def test_with_nobody_connected_there_is_one_window_at_the_default(self):
         self.assertEqual(windows_of(self.character()), [(None, DEFAULT_WIDTH)])
 
+    def test_sessions_that_are_not_a_list_are_counted_not_asked_for_their_truth(self):
+        # A `MagicMock` caller, as older command tests use, answers with
+        # something truthy that iterates as empty. Read as "connected",
+        # it was sent nothing at all.
+        from unittest.mock import MagicMock
+        caller = MagicMock()
+        self.assertEqual(windows_of(caller), [(None, DEFAULT_WIDTH)])
+        msg_centered(caller, "ab")
+        caller.msg.assert_called_once()
+
     def test_each_window_is_sent_what_was_rendered_for_its_width(self):
         first, second = self.window(WIDE), self.window(NARROW)
         character = self.character(first, second)
@@ -149,6 +167,13 @@ class NoScreenMeasuresTheFirstConnection(EvenniaTest):
             source = (root / name).read_text()
             self.assertNotIn("sessions.all()[0]", source, name)
             self.assertNotIn("sessions[0]", source, name)
+
+    def test_the_death_progression_takes_no_characters_first_session(self):
+        # It did, twice, for the dying messages. What it still takes is
+        # the first of the ACCOUNT's, to ask whether anyone is connected.
+        source = (Path(settings.GAME_DIR)
+                  / "typeclasses/death_progression.py").read_text()
+        self.assertNotIn("character.sessions.all()[0]", source)
 
     def test_the_width_is_measured_in_one_place(self):
         root = Path(settings.GAME_DIR)
@@ -252,14 +277,21 @@ class _TwoWidths(_Windows):
 
 class TheStatsPanel(_TwoWidths):
 
-    def typed_in(self, window):
+    def typed_in(self, window, command=CmdStats, line="@stats"):
         since = self.mark()
-        cmd = CmdStats()
+        cmd = command()
         cmd.caller, cmd.session = self.sleeve, window
-        cmd.cmdstring, cmd.raw_string, cmd.args = "@stats", "@stats", ""
+        cmd.cmdstring, cmd.raw_string, cmd.args = line, line, ""
         cmd.parse()
         cmd.func()
         return since
+
+    def test_the_memory_report_is_centred_for_each_window_too(self):
+        since = self.typed_in(self.narrow, CmdMemory, "memory")
+        self.assert_each_window_once_centred("╔", since)
+        wide = _indent(strip_color_codes(self.lines_with(self.wide, "╔", since)[0]))
+        narrow = _indent(strip_color_codes(self.lines_with(self.narrow, "╔", since)[0]))
+        self.assertEqual(wide - narrow, (WIDE - NARROW) // 2)
 
     def test_each_window_gets_it_once_centred_for_itself(self):
         self.assert_each_window_once_centred("╔", self.typed_in(self.narrow))
@@ -286,6 +318,35 @@ class AnArmorTable(_TwoWidths):
         self.assertEqual(tops[self.wide.sessid] - tops[self.narrow.sessid],
                          (WIDE - NARROW) // 2)
 
+
+    def worn(self):
+        """A piece of armour, as `armor` is handed what is worn."""
+        from evennia.prototypes.spawner import spawn
+        from world.prototypes import KEVLAR_VEST
+        vest = spawn(dict(KEVLAR_VEST, location=self.sleeve))[0]
+        self.assertGreater(vest.armor_rating, 0, "harness: it must be armour")
+        return [vest]
+
+    def assert_a_table_for_each_window(self, since):
+        tops = {}
+        for window, _ in self.windows:
+            lines = self.lines_with(window, "╔", since)
+            self.assertEqual(len(lines), 1, self.sent_to(window, since))
+            tops[window.sessid] = _indent(strip_color_codes(lines[0]))
+        self.assertEqual(tops[self.wide.sessid] - tops[self.narrow.sessid],
+                         (WIDE - NARROW) // 2)
+
+    def test_the_list_is_centred_for_each_window(self):
+        worn = self.worn()
+        since = self.mark()
+        CmdArmor()._list_armor(self.sleeve, worn)
+        self.assert_a_table_for_each_window(since)
+
+    def test_the_coverage_map_is_centred_for_each_window(self):
+        worn = self.worn()
+        since = self.mark()
+        CmdArmor()._show_coverage_map(self.sleeve, worn)
+        self.assert_a_table_for_each_window(since)
 
     def test_the_comprehensive_view_pads_its_lines_for_each_window(self):
         # It builds its own lines and pads each by hand: one padding,
@@ -379,6 +440,20 @@ class TheDeathCurtain(_TwoWidths):
         self.assertEqual(len(self.sent_to(self.wide, since)), 1)
         self.assertEqual(self.sent_to(self.narrow, since), [])
 
+    def test_a_window_that_arrives_while_it_runs_is_drawn_one(self):
+        curtain = self.curtain()
+        third = self.log_in(132)
+        since = self.mark()
+        curtain._send_frame(5)
+        got = self.sent_to(third, since)
+        self.assertEqual(len(got), 1, got)
+        self.assertEqual(got[0], self.frames_for(curtain, third)[5])
+        self.assertEqual(
+            len(strip_color_codes(self.frames_for(curtain, third)[0])), 131)
+        self.assertEqual(len(curtain.curtains), 3)
+        curtain._send_frame(6)                       # the same curtain, not another
+        self.assertEqual(len(curtain.curtains), 3)
+
     def test_the_animation_sends_every_frame_of_each(self):
         curtain = self.curtain()
         since = self.mark()
@@ -412,6 +487,35 @@ class OneWindowOrNone(_Windows):
         self.assertEqual(curtain.width, NARROW)
         self.assertEqual(len(strip_color_codes(curtain.frames[0])), NARROW - 1)
         self.assertEqual(curtain.length, len(curtain.frames))
+
+    def test_one_window_that_drops_and_comes_back_mid_curtain_gets_the_rest(self):
+        # A page refresh, a telnet reconnect. The frames used to go to
+        # whoever was in the body when each was sent.
+        gone = self.log_in(NARROW)
+        self.dying()
+        curtain = DeathCurtain(self.sleeve)
+        curtain._send_frame(0)
+        self.player.unpuppet_object(gone)
+        del evennia.SESSION_HANDLER[gone.sessid]
+        back = self.log_in(NARROW)
+        since = self.mark()
+        curtain._send_frame(1)
+        got = self.sent_to(back, since)
+        self.assertEqual(len(got), 1, got)
+        self.assertEqual(len(strip_color_codes(got[0])), NARROW - 1)
+        self.assertEqual(self.sent_to(gone, since), [])
+
+    def test_with_nobody_at_the_start_a_window_that_joins_is_drawn_one_too(self):
+        self.sleeve.location = self.room1
+        self.dying()
+        curtain = DeathCurtain(self.sleeve)
+        self.assertEqual(curtain.curtains, [])
+        joined = self.log_in(NARROW)
+        since = self.mark()
+        curtain._send_frame(2)
+        got = self.sent_to(joined, since)
+        self.assertEqual(len(got), 1, got)
+        self.assertEqual(len(strip_color_codes(got[0])), NARROW - 1)
 
     def test_control_with_nobody_connected_everything_is_at_the_default_width(self):
         self.sleeve.location = self.room1

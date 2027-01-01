@@ -19,10 +19,6 @@ from world.utils.layout import msg_centered, strip_color_codes
 import re
 
 
-# ===================================================================
-# CENTERING UTILITIES (from death_progression.py)
-# ===================================================================
-
 def _fit_row(content, width=48):
     """Pad or clip one box row to `width` VISIBLE characters (#2522).
 
@@ -64,6 +60,10 @@ def _fit_row(content, width=48):
             i += 1
     return "".join(out)
 
+
+# ===================================================================
+# PLACEMENT DESCRIPTION PARSER
+# ===================================================================
 
 def _parse_placement_description(raw_input):
     """Parse `@temp_place` input into a placement clause.

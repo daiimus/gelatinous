@@ -224,9 +224,9 @@ class DeathCurtain:
                          for connection, width in windows
                          if connection is not None]
 
-        # With nobody connected, one curtain at the default width, sent
-        # to the character as before (it reaches nobody). `session`,
-        # `width` and `frames` are the first connection's, as they were.
+        # `session`, `width` and `frames` are the first connection's, as
+        # they were; with nobody connected, one curtain at the default
+        # width, which is what is sent while nobody is in the body.
         self.session, self.width = windows[0]
         self.frames = (self.curtains[0][1] if self.curtains
                        else curtain_of_death(message, width=self.width))
@@ -281,18 +281,37 @@ class DeathCurtain:
             self._on_animation_complete()
             
     def _send_frame(self, index):
-        """Send frame *index* to each connection its curtain was drawn
-        for, while that connection is still in the body."""
-        if not self.curtains:
+        """Send frame *index* to each connection that is in the body
+        now, from that connection's own curtain.
+
+        A connection that was not there when the curtain started (the
+        player's window dropped and came back, or a second one joined)
+        has a curtain drawn for it on its first frame and is sent it
+        from the frame the animation has reached. One that has left is
+        sent nothing. While nobody is in the body the frame goes to the
+        character, as it always did.
+        """
+        in_the_body = self.character.sessions.all()
+        if not in_the_body:
             if index < len(self.frames):
                 self.character.msg(self.frames[index], death_curtain=True)
             return
-        in_the_body = self.character.sessions.all()
-        for connection, frames in self.curtains:
-            # By identity: sessions compare equal by address.
-            if index < len(frames) and any(s is connection for s in in_the_body):
+        for connection in in_the_body:
+            frames = self._curtain_for(connection)
+            if index < len(frames):
                 self.character.msg(frames[index], death_curtain=True,
                                    session=connection)
+
+    def _curtain_for(self, connection):
+        """The curtain drawn for *connection*, drawing one if it has
+        none yet. By identity: sessions compare equal by address."""
+        for known, frames in self.curtains:
+            if known is connection:
+                return frames
+        frames = curtain_of_death(self.message,
+                                  width=get_terminal_width(connection))
+        self.curtains.append((connection, frames))
+        return frames
 
     def _on_animation_complete(self):
         """Finish the curtain: transition the character, then tell the room.
