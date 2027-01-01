@@ -24,7 +24,7 @@ from evennia.web.website.views.characters import (
 )
 
 # Import forms module (Evennia pattern)
-from typeclasses.accounts import decanting
+from typeclasses.accounts import characters_listed, decanting
 from web.website import forms
 
 # How many loads of the Decant Sleeve page keep their cards (#3965). Every
@@ -704,7 +704,7 @@ class CharacterArchiveView(LoginRequiredMixin, CharacterMixin, View):
                 raise Http404("Character not found")
             
             # Verify ownership (user must be in character's account's characters)
-            if character not in request.user.characters:
+            if character not in characters_listed(request.user):
                 raise PermissionDenied("You don't have permission to archive this character")
                 
         except self.typeclass.DoesNotExist:
@@ -728,7 +728,7 @@ class CharacterArchiveView(LoginRequiredMixin, CharacterMixin, View):
                 raise Http404("Character not found")
             
             # Verify ownership
-            if character not in request.user.characters:
+            if character not in characters_listed(request.user):
                 raise PermissionDenied("You don't have permission to archive this character")
                 
         except self.typeclass.DoesNotExist:
@@ -805,7 +805,7 @@ class OwnerOnlyCharacterDetailView(EvenniaCharacterDetailView):
             return super().get_queryset()
         
         # Regular users can only view their own characters
-        ids = [getattr(x, "id") for x in account.characters if x]
+        ids = [getattr(x, "id") for x in characters_listed(account)]
         return self.typeclass.objects.filter(id__in=ids)
     
     def get_context_data(self, **kwargs):
@@ -849,7 +849,7 @@ class OwnerOnlyCharacterDetailView(EvenniaCharacterDetailView):
                 return super().dispatch(request, *args, **kwargs)
             
             # Check if the character belongs to this account
-            if char not in account.characters:
+            if char not in characters_listed(account):
                 messages.error(request, "You can only view your own characters.")
                 return HttpResponseRedirect(reverse_lazy("character-manage"))
         except Exception:
@@ -882,7 +882,7 @@ class OwnerOnlyCharacterUpdateView(EvenniaCharacterUpdateView):
             return self.typeclass.objects.all().order_by(Lower("db_key"))
         
         # Regular users can only edit their own characters
-        ids = [getattr(x, "id") for x in account.characters if x]
+        ids = [getattr(x, "id") for x in characters_listed(account)]
         return self.typeclass.objects.filter(id__in=ids)
     
     def dispatch(self, request, *args, **kwargs):
@@ -897,7 +897,7 @@ class OwnerOnlyCharacterUpdateView(EvenniaCharacterUpdateView):
                 return super().dispatch(request, *args, **kwargs)
             
             # Check if the character belongs to this account
-            if char not in account.characters:
+            if char not in characters_listed(account):
                 messages.error(request, "You can only edit your own characters.")
                 return HttpResponseRedirect(reverse_lazy("character-manage"))
         except Exception:

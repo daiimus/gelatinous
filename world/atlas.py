@@ -114,8 +114,10 @@ def player_positions(account):
     if account is None:
         return here
     try:
+        from typeclasses.accounts import characters_listed
         from world.spatial import get_xyz
-        for char in (account.characters or []):
+        # Read without writing (#4009): this runs on a web thread.
+        for char in characters_listed(account):
             loc = getattr(char, "location", None)
             xyz = get_xyz(loc) if loc is not None else None
             if xyz is not None:
