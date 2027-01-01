@@ -28,13 +28,36 @@ falls back to `'default'` for any profile it does not recognise, so
 "no crowd here" cannot be expressed as a pool — it has to be answered
 before a pool is chosen.
 """
+from unittest.mock import patch
+
 from evennia import create_object
 from evennia.utils.test_resources import EvenniaTest
 
 from world.crowd import crowd_system
+from world.weather import weather_system
 
 
 class _SkyCase(EvenniaTest):
+    """A crowd level carries the colony hour and the weather as well as
+    the room. Both are pinned here, at values whose modifier is 0, so
+    that what is measured is the room (#4016). Left to the clock, a
+    street at base level 1 read as empty from colony hour 22 to hour 5,
+    and `test_a_street_still_has_a_level` failed for those eight hours
+    of every day. `test_the_street_counts_bodies` pins them the same
+    way."""
+
+    HOUR, WEATHER = 10, "overcast"
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(crowd_system.time_modifiers[self.HOUR], 0.0)
+        self.assertEqual(crowd_system.weather_modifiers[self.WEATHER], 0.0)
+        patcher = patch("world.gametime.colony_hour", return_value=self.HOUR)
+        patcher.start(); self.addCleanup(patcher.stop)
+        patcher = patch.object(weather_system, "get_current_weather",
+                               return_value=self.WEATHER)
+        patcher.start(); self.addCleanup(patcher.stop)
+
     def sky(self):
         return create_object("typeclasses.rooms.SkyRoom", key="In the Air")
 
@@ -115,6 +138,13 @@ class TestStreetsAreUntouched(_SkyCase):
     def test_a_street_still_has_a_level(self):
         self.assertGreater(
             crowd_system.calculate_crowd_level(self.street()), 0)
+
+    def test_control_in_the_small_hours_the_same_street_reads_as_empty(self):
+        """Why the hour is pinned: this is the answer the test above was
+        given for eight hours of every colony day."""
+        with patch("world.gametime.colony_hour", return_value=1):
+            self.assertEqual(
+                crowd_system.calculate_crowd_level(self.street()), 0)
 
     def test_a_street_still_has_prose(self):
         room = self.street(base=3)
