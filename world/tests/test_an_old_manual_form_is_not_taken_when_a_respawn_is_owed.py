@@ -34,7 +34,7 @@ FORM = {'first_name': "Petra", 'last_name': "Lindqvist", 'sex': "female",
         'height': "average", 'build': "average", 'desc': "",
         'grit': 100, 'resonance': 50, 'intellect': 90, 'motorics': 60}
 MADE = "Petra Lindqvist I"
-LIMIT = "You may only have a maximum of 1 active character(s)."
+ALREADY = "A sleeve has already been decanted for you: Ottilie Brandt I."
 
 
 @override_settings(MAX_NR_CHARACTERS=1)
@@ -176,7 +176,7 @@ class WithNothingOwed(_Form):
         self.assertEqual(self.made(), 0)
 
     def test_control_a_pointer_at_a_living_sleeve_is_not_a_respawn_owed(self):
-        # The sleeve limit answers this one, as before.
+        # The account has its sleeve, and is told so (#4008).
         client = self.browser_with_the_form_open(self.account2)
         with mock.patch("commands.charcreate.get_start_location",
                         return_value=self.room2):
@@ -190,8 +190,7 @@ class WithNothingOwed(_Form):
         self.account2.db.last_character = living
         self.assertFalse(self.account2.respawn_owed())
         response = self.submit(client)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.said(response), [LIMIT + " Archive an existing "
-                                               "sleeve to create a new one."])
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(self.said(response), [ALREADY])
         self.assertEqual(self.made(), 0)
         self.assertEqual(self.account2.db.last_character, living)

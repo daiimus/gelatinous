@@ -66,6 +66,24 @@ def dying_among(sleeves):
     return None
 
 
+def living_sleeves_at_the_limit(account) -> list:
+    """
+    *account*'s living sleeves when they fill every slot it may have
+    (`MAX_NR_CHARACTERS`), and an empty list when a slot is free.
+
+    A body that is dying counts as living until its death is recorded.
+    Read once, so that the count and the sleeves an answer then names
+    are the same reading.
+    """
+    from django.conf import settings
+
+    sleeves = account.active_sleeves          # tag-indexed, one query
+    limit = settings.MAX_NR_CHARACTERS
+    if limit is not None and len(sleeves) >= limit:
+        return sleeves
+    return []
+
+
 class OwnCharacters:
     """
     The characters of the account that asks, for the game's character
@@ -232,11 +250,9 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
         asked whether the account had its sleeve before either had built
         one, and both built. Under the account's decant lock the second
         waits for the first to finish, and is then answered as a late
-        submit is. A respawn card: by `already_decanted`. The manual
-        form: its name is checked before its limit, so sent twice it
-        reads "That name is already taken." (its own new sleeve has the
-        name), and with another name the limit line of `form_valid`.
-        See `decanting` in typeclasses/accounts.py.
+        submit is: by `already_decanted`, whether it is a respawn card
+        or the manual form (#4008). See `decanting` in
+        typeclasses/accounts.py.
         """
         account = request.user
         with decanting(account):
@@ -260,6 +276,17 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
             if account.respawn_owed():
                 messages.error(request, MSG_PAGE_STALE)
                 return HttpResponseRedirect(reverse_lazy('character-create'))
+            # THE ACCOUNT MAY HAVE ITS SLEEVE ALREADY (#4008). Asked
+            # before the form is checked, as the respawn is above.
+            # Django checks a form before it calls `form_valid`, and
+            # the form's own check of the name (`CharacterForm.clean`)
+            # finds the account's new sleeve holding it. So the second
+            # of a double click read "That name is already taken." on a
+            # form that invites another name, and nothing said a sleeve
+            # had been made.
+            sleeves = living_sleeves_at_the_limit(account)
+            if sleeves:
+                return self.already_decanted(request, sleeves)
             return super().post(request, *args, **kwargs)
     
     def handle_respawn_submission(self, request, account):
@@ -497,15 +524,36 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
 
     def already_decanted(self, request, sleeves):
         """
-        Answer a respawn choice from an account that has its living sleeve.
+        Answer a submit from an account that has its living sleeve: a
+        respawn choice, or the manual first-character form.
 
-        Owner, 2026-12-23 (#3931), asked about a player who respawns
-        somewhere else and then submits a card on the page left open: no
-        body is made, they land on Manage Sleeves, and they read the line
-        the telnet menu uses for the same thing (`already_decanted` in
-        commands/charcreate.py). Staff get the same answer instead of a
-        second body: what is asked is whether a respawn is still owed,
-        not whether the account may hold another sleeve.
+        The manual form (#4008). Owner, 2027-01-01, shown three cases,
+        each with what it read then and a recommendation. A new player
+        double-clicks Create, and one character is made: they ended on
+        the form again, reading "That name is already taken."; recommended,
+        that they land on Manage Sleeves, where the character is listed,
+        reading "A sleeve has already been decanted for you: NAME." A
+        form left open in another tab is sent later with a different
+        name: the form again, reading "You may only have a maximum of 1
+        active character(s). Archive an existing sleeve to create a new
+        one."; recommended, the same as the first case. Their character
+        is dying when the form is sent: the form again, reading "NAME is
+        dying. Come back in a minute or two to choose your next sleeve.";
+        recommended, the same line, on Manage Sleeves. Asked "Shall I
+        make the first-character form answer these three cases that
+        way?": "Sure." Two things follow that were not among the cases:
+        several living sleeves (staff) get the line this gives a respawn
+        card, and a form with a mistake in it is answered like any
+        other, its mistake not shown.
+
+        A respawn choice. Owner, 2026-12-23 (#3931), asked about a
+        player who respawns somewhere else and then submits a card on
+        the page left open: no body is made, they land on Manage
+        Sleeves, and they read the line the telnet menu uses for the
+        same thing (`already_decanted` in commands/charcreate.py). Staff
+        get the same answer instead of a second body: what is asked is
+        whether a respawn is still owed, not whether the account may
+        hold another sleeve.
 
         `last_character` is left alone here. The telnet menu clears it at
         this point; it runs on the game's own thread. A page runs on a web
@@ -545,26 +593,20 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
         """
         account = self.request.user
         
-        # Check character slot availability (excluding archived characters)
-        # Note: Account.check_available_slots() override in typeclasses/accounts.py
-        # handles the primary slot checking. This view-level check provides additional
-        # user-friendly validation before the character creation attempt.
-        active_characters = account.active_sleeves   # tag-indexed, one query
+        # Whether the account has its sleeve already was asked before
+        # the form was checked (`_submit`, #4008). It is asked again
+        # here, of a form that has passed its checks, because the
+        # account's decant lock is not always held between the two: a
+        # submit that has waited `DECANT_LOCK_WAIT` for it goes on
+        # without (`decanting`), and another door can then make the
+        # account's sleeve after the first asking. The answer is the
+        # same one. A form that did not pass its checks is not asked
+        # again: without the lock, the second of a double click can
+        # still read the form's own line about the name.
+        sleeves = living_sleeves_at_the_limit(account)
+        if sleeves:
+            return self.already_decanted(self.request, sleeves)
 
-        from django.conf import settings
-        max_chars = settings.MAX_NR_CHARACTERS
-        
-        if max_chars is not None and len(active_characters) >= max_chars:
-            dying = dying_among(active_characters)
-            if dying is not None:
-                messages.warning(self.request,
-                                 MSG_SLEEVE_DYING.format(name=dying.key))
-                return self.form_invalid(form)
-            from evennia.utils.ansi import strip_ansi
-            error_msg = strip_ansi(f"You may only have a maximum of {max_chars} active character(s). Archive an existing sleeve to create a new one.")
-            messages.error(self.request, error_msg)
-            return self.form_invalid(form)
-        
         # Extract name components and build full name
         first_name = form.cleaned_data['first_name']
         last_name = form.cleaned_data['last_name']

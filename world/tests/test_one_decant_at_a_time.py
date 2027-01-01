@@ -554,24 +554,28 @@ class WhatTheSecondOfTwoSubmitsReads(_Page):
         self.assertFalse(held(decant_lock(self.account2)))
 
     def test_the_same_first_character_form_sent_twice(self):
-        """The form checks the name before the limit, and their own new
-        sleeve has the name."""
+        """Their own new sleeve has the name. Whether they have a sleeve
+        is asked before the form checks the name (#4008)."""
         first = self.client.post(self.url, FIRST_CHARACTER)
         self.assertEqual(self.said(first), [self.MADE])
         response = self.client.post(self.url, FIRST_CHARACTER)
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("That name is already taken.",
-                      response.content.decode())
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], reverse('character-manage'))
+        self.assertEqual(
+            self.said_since(first, response),
+            ["A sleeve has already been decanted for you: "
+             "Ottilie Brandt I."])
         self.assertEqual(self.living(), ["Ottilie Brandt I"])
 
     def test_a_first_character_form_with_another_name_sent_second(self):
         first = self.client.post(self.url, FIRST_CHARACTER)
         response = self.client.post(
             self.url, dict(FIRST_CHARACTER, first_name="Ilse"))
+        self.assertEqual(response["Location"], reverse('character-manage'))
         self.assertEqual(
             self.said_since(first, response),
-            ["You may only have a maximum of 1 active character(s). "
-             "Archive an existing sleeve to create a new one."])
+            ["A sleeve has already been decanted for you: "
+             "Ottilie Brandt I."])
         self.assertEqual(self.living(), ["Ottilie Brandt I"])
 
     def test_the_same_respawn_card_sent_twice(self):
