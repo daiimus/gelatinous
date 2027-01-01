@@ -66,7 +66,27 @@ def dying_among(sleeves):
     return None
 
 
-class CharacterCreateView(EvenniaCharacterCreateView):
+class OwnCharacters:
+    """
+    The characters of the account that asks, for the game's character
+    pages (#4009).
+
+    Evennia's own (`CharacterMixin.get_queryset`) reads them through
+    `account.characters`, which stores the account's list again at
+    every read: on a web thread, that can undo an add the game's thread
+    is making at that moment. This reads the list without writing
+    (`characters_listed`). Listed before Evennia's view in the bases of
+    each page of the game that would otherwise inherit Evennia's.
+    """
+
+    def get_queryset(self):
+        from django.db.models.functions import Lower
+        ids = [body.id for body in characters_listed(self.request.user)]
+        return self.typeclass.objects.filter(id__in=ids).order_by(
+            Lower("db_key"))
+
+
+class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
     """
     Extended character creation view with GRIM stats and name structure.
     
@@ -594,7 +614,7 @@ def _sleeve_sort_key(sleeve):
     return (base.lower(), value)
 
 
-class CharacterManageView(EvenniaCharacterManageView):
+class CharacterManageView(OwnCharacters, EvenniaCharacterManageView):
     """
     Manage Sleeves (DEATH_AND_SLEEVE_LIFECYCLE_SPEC §9 step 2).
 
@@ -632,6 +652,9 @@ class CharacterManageView(EvenniaCharacterManageView):
     paginate_by = None
 
     def get_queryset(self):
+        # `super()` is `OwnCharacters`: the list is read without
+        # writing it. This page is where every website decant and
+        # every archive lands.
         return sorted(super().get_queryset(), key=_sleeve_sort_key)
 
     def get_context_data(self, **kwargs):
@@ -674,7 +697,7 @@ class CharacterManageView(EvenniaCharacterManageView):
         return context
 
 
-class CharacterArchiveView(LoginRequiredMixin, CharacterMixin, View):
+class CharacterArchiveView(LoginRequiredMixin, OwnCharacters, CharacterMixin, View):
     """
     Archive a character instead of deleting it.
     

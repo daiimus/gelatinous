@@ -145,11 +145,6 @@ def decanting(account):
             lock.release()
 
 
-#: What an account reads when it is put out of a sleeve because the
-#: account the sleeve belongs to has woken in it (#4011). In practice
-#: that is staff: they pass every sleeve's lock, and a player is in a
-#: sleeve that is not on their own list only if staff moved it there
-#: under them.
 def characters_listed(account) -> list:
     """
     The characters on *account*'s list, read without writing (#4009).
@@ -167,13 +162,16 @@ def characters_listed(account) -> list:
 
     The game's own readers use this. It reads the stored value and
     leaves out what the handler would drop (an entry whose character
-    has been deleted), in memory only. Adding and removing go through
-    the handler, as before.
+    has been deleted), in memory only: such an entry stays stored until
+    the list is next added to, removed from, or read by Evennia, and
+    costs each read here one lookup that finds nothing. Adding and
+    removing go through the handler, as before.
 
     Evennia's own readers still go through the handler: `look` while
-    out of character, `ooc` and `ic`, the check of free slots and the
-    bookkeeping when a character is made, the help page on the website.
-    Those are Evennia's.
+    out of character, staff's `ooc` and `ic`, the bookkeeping when a
+    character is made (`at_post_create_character`), the help page on
+    the website, and the website's stock page for choosing a character
+    to play, which the site does not link. Those are Evennia's.
 
     Any account, the game's kind or not.
     """
@@ -181,6 +179,11 @@ def characters_listed(account) -> list:
             if body]
 
 
+#: What an account reads when it is put out of a sleeve because the
+#: account the sleeve belongs to has woken in it (#4011). In practice
+#: that is staff: they pass every sleeve's lock, and a player is in a
+#: sleeve that is not on their own list only if staff moved it there
+#: under them.
 MSG_SLEEVE_TAKEN_BACK = ("|y{name} has been taken back by the account it "
                          "belongs to. You are out of character.|n")
 

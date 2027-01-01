@@ -19,11 +19,16 @@ What is pinned here:
   for any account, with a list or with none stored.
 * **The game's readers write nothing**: the split into living and
   archived sleeves and everything built on it (the site's header asks it
-  on every page), the question whether a sleeve is in other hands, and
-  the atlas.
-* **Nothing in the game reads through the handler.** The game's source
-  and its templates are read: `.characters` appears only where a
-  character is added to the list or removed from it.
+  on every page), the question whether a sleeve is in other hands, the
+  atlas, and the website's character pages.
+* **No page of the game's inherits Evennia's list of an account's
+  characters**, which reads through the handler. The Manage Sleeves page
+  did, through `super()`: no file of the game's spelled the read.
+* **No file of the game's spells a read through the handler.** The
+  game's source and its templates are read: `.characters` appears only
+  where a character is added to the list or removed from it. That shows
+  what the game's files spell, not what they inherit; the point above is
+  for that.
 
 The controls: Evennia's handler does write on a read, an iteration, a
 `len` and an `in`, and the way writes are counted here sees each. If
@@ -31,8 +36,13 @@ Evennia stops rewriting the list, the controls fail and this module can
 go.
 
 The overlap itself is not staged: it needs two threads inside a few
-statements of Evennia's. What is tested is that the game's readers no
-longer take part in it.
+statements of Evennia's. What is tested is that the readers named here
+no longer take part in it.
+
+Writes are counted where an attribute is stored whole
+(`AttributeHandler.add`), which is how the handler's rewriting stores
+the list. A change made inside a stored list (`append`) is saved another
+way and is not counted; no reader here does that.
 """
 import ast
 import pathlib
@@ -42,8 +52,11 @@ from django.conf import settings
 from evennia.typeclasses.attributes import AttributeHandler
 from evennia.utils.test_resources import EvenniaTest
 
+from evennia.web.website.views.characters import CharacterMixin
+
 from typeclasses.accounts import Account, characters_listed
 from typeclasses.characters import Character
+from web.website.views import characters as pages
 
 STORED = "_playable_characters"
 
@@ -175,10 +188,88 @@ class TheGamesReadersWriteNothing(_Listed):
             lambda: self.owner._my_sleeve_is_in_other_hands(self.char2)))
 
     def test_the_atlas(self):
+        """With a place on the grid for each, so that an atlas that
+        reads nobody is not taken for one that writes nothing: it
+        swallows its own errors."""
         from world import atlas
-        self.assertIsInstance(
-            self.assert_writes_nothing(
-                lambda: atlas.player_positions(self.owner)), list)
+        with mock.patch("world.spatial.get_xyz", return_value=(3, 4, 0)):
+            here = self.assert_writes_nothing(
+                lambda: atlas.player_positions(self.owner))
+        self.assertEqual(here, [
+            {"name": self.char2.key, "xyz": [3, 4, 0]},
+            {"name": self.char1.key, "xyz": [3, 4, 0]},
+        ])
+
+
+class TheWebsitesCharacterPages(_Listed):
+    """Each page's own list of the account's characters, asked the way
+    Django asks it."""
+
+    def page(self, cls):
+        view = cls()
+        view.request = mock.Mock(user=self.owner)
+        view.kwargs = {}
+        return view
+
+    def assert_writes_nothing(self, read):
+        result = []
+        wrote = self.writes_during(lambda: result.append(read()))
+        self.assertEqual(wrote, 0)
+        return result[0]
+
+    def test_control_evennias_own_list_writes(self):
+        view = self.page(pages.CharacterManageView)
+        found = []
+        wrote = self.writes_during(
+            lambda: found.extend(CharacterMixin.get_queryset(view)))
+        self.assertGreater(wrote, 0)
+        self.assertEqual(sorted(body.id for body in found),
+                         sorted([self.char1.id, self.char2.id]))
+
+    def test_the_manage_page(self):
+        found = self.assert_writes_nothing(
+            self.page(pages.CharacterManageView).get_queryset)
+        self.assertEqual(sorted(body.id for body in found),
+                         sorted([self.char1.id, self.char2.id]))
+        self.assertEqual(
+            list(found), sorted(found, key=pages._sleeve_sort_key))
+
+    def test_the_manage_page_lists_only_the_accounts_own(self):
+        found = self.page(pages.CharacterManageView).get_queryset()
+        self.owner.characters.remove(self.char1)
+        fewer = self.page(pages.CharacterManageView).get_queryset()
+        self.assertEqual(len(found), 2)
+        self.assertEqual([body.id for body in fewer], [self.char2.id])
+
+    def test_the_other_pages_that_would_inherit_evennias(self):
+        for cls in (pages.CharacterCreateView, pages.CharacterArchiveView):
+            with self.subTest(page=cls.__name__):
+                found = self.assert_writes_nothing(
+                    lambda: list(self.page(cls).get_queryset()))
+                self.assertEqual(sorted(body.id for body in found),
+                                 sorted([self.char1.id, self.char2.id]))
+
+    def test_the_pages_that_show_and_edit_one(self):
+        self.owner.is_staff = False
+        for cls in (pages.OwnerOnlyCharacterDetailView,
+                    pages.OwnerOnlyCharacterUpdateView):
+            with self.subTest(page=cls.__name__):
+                found = self.assert_writes_nothing(
+                    lambda: list(self.page(cls).get_queryset()))
+                self.assertEqual(sorted(body.id for body in found),
+                                 sorted([self.char1.id, self.char2.id]))
+
+    def test_no_page_of_the_games_inherits_evennias_list(self):
+        """Every page the game defines over Evennia's character pages
+        answers `get_queryset` with something other than
+        `CharacterMixin`'s, which reads through the handler."""
+        ours = [cls for cls in vars(pages).values()
+                if isinstance(cls, type) and issubclass(cls, CharacterMixin)
+                and cls.__module__ == pages.__name__]
+        self.assertGreaterEqual(len(ours), 6, ours)
+        for cls in ours:
+            with self.subTest(page=cls.__name__):
+                self.assertIsNot(cls.get_queryset, CharacterMixin.get_queryset)
 
 
 class NothingInTheGameReadsThroughTheHandler(EvenniaTest):
