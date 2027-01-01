@@ -91,9 +91,62 @@ system-to-player messaging should follow these rules.
    line stock Evennia has for an account with no character, which names
    `charcreate`). Stock `chardelete` deleted a
    player's own sleeve for good, living or archived, and stock
-   `charcreate` made a body with none of what this step gives one. Stock
-   `ooc` and `ic` are still there; whether players keep them is not
-   decided.
+   `charcreate` made a body with none of what this step gives one.
+
+   **`ooc` and `ic` are staff commands** (#4000). They are Evennia's own
+   commands under a staff lock (`CmdOOC` and `CmdIC` in
+   `commands/CmdAdmin.py`, `cmd:perm(Builder)`), with their stock
+   aliases `unpuppet` and `puppet`. A player has one sleeve: logging in
+   wakes it and `quit` leaves it. Owner, 2026-12-31, shown a player
+   typing `ooc` (the sleeve leaves the room at once, as on `quit`, and
+   the player sits at an out-of-character screen) and `ic` (which puts
+   them back), with the recommendation that both are taken away from
+   players and kept for staff: "You may." Asked afterwards whether to
+   build a small menu that wakes a player who is out of character: "I
+   don't think a new menu makes sense. The game design should be setup
+   in such a fashion where ic/ooc isn't ever required to be entered.
+   Mind you, this would be subject to change."
+
+   So the game puts a player in their sleeve itself in the states where
+   `ic` used to be their way in:
+
+   - a login wakes them, with several living sleeves in the one played
+     last ("Several living sleeves", #4005);
+   - the character menu wakes them at its end, and a window whose
+     waking raised is told to reconnect ("One menu, every connection",
+     #4004);
+   - a restart of the Server opens the menu again, or wakes them ("A
+     restart while a player is at the menu", #4012);
+   - a sleeve that another account is in goes back to its own account
+     ("A sleeve goes back to its own account", #4011).
+
+   A player can still be left out of character, with the
+   out-of-character screen and nothing else. Reconnecting is the way in
+   from each of these. A window whose waking raised at the end of the
+   menu is told so; in the others nothing tells them:
+
+   - a waking that raised (if whatever raised it lasts, the login fails
+     the same way);
+   - a connection Evennia puts back in no body, or in the wrong one,
+     after the Server died (#4015);
+   - a waking Evennia refuses by message (`ic` was refused the same
+     way);
+   - by staff's hand: their body destroyed while they were in it (their
+     next login opens the character menu), or a sleeve they were in
+     given to another account, whose login puts them out of it.
+
+   The lock is asked of the character when the account is in one, and
+   of the account when it is in none. Out of a body quelling is not
+   read, so staff who have quelled keep both commands there. In a body,
+   staff who have quelled are answered by the lower of their own rank
+   and the body's. A sleeve has staff rank only if it was given it: the
+   telnet menu, the website's cards and a respawn copy the account's
+   rank as it is when the sleeve is made; the website's first-character
+   form does not, and neither does a later promotion of the account.
+   Quelled in a sleeve without it, staff are refused the four names
+   until they `unquell`. Helper rank does not pass the lock. The
+   out-of-character screen does not name `ic` or `ooc` to an account
+   that does not have them (`Account.at_look`).
 4. **Finalize** — the decant. Ordering is load-bearing; see §2.
 5. **First look** — the spawn room (`START_LOCATION`, secret settings)
    arrives as the payoff of "you open your eyes", *outside* the framed
@@ -206,11 +259,12 @@ of character because it chose to be. That holds with no living sleeve too:
 staff with no sleeve of their own are not put at the character menu by a
 restart, nor given back one they were at.
 
-Stock Evennia gives `ooc` to every account with the Player permission,
-which every account the game makes has: while that stands nobody is
-placed. Where `ooc` is a staff command (#4000) players are placed and
-staff are left. A player who is out of character at the restart that
-makes it one is woken at that restart.
+`ooc` is a staff command (#4000), so players are placed and staff are
+left. (With stock Evennia's `ooc`, which every account with the Player
+permission may use, nobody would be.) A player who was out of character
+at the restart that made it a staff command is placed at that restart
+like any other: woken in their living sleeve, or given the character
+menu if they have none.
 
 Owner, 2026-12-31, asked whether to build a small menu that wakes a player
 who is out of character: "I don't think a new menu makes sense. The game
@@ -823,7 +877,7 @@ capitalization only at genuine sentence starts, #1588).
 | Logout | — | "{Actor} goes still, eyes emptying to static; the vacant sleeve is quietly gone." (stow-away behavior preserved: `prelogout_location`, body off-grid) |
 
 **A connection that joins** a sleeve its account is already in (a second
-window: by logging in, by `ic` from out of character, or as the other
+window: by logging in, by staff's `ic` from out of character, or as the other
 windows wake at the end of the character menu) is shown the room, and that
 is all (#3996). The sleeve was awake: the connections already in it are not
 shown the room again, and the room is told nothing. Owner, 2026-12-31, shown a second window joining a

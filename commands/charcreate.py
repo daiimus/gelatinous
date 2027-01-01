@@ -1388,10 +1388,9 @@ def place_connections_after_a_restart() -> tuple:
     too: staff with no sleeve of their own are not put at the character
     menu by a restart, nor given back one they were at. (The owner's
     case was a player at the menu; this narrowing was not put to him.)
-    Stock Evennia gives `ooc` to every account with the Player
-    permission, which every account the game makes has: while that
-    stands this places nobody. Where `ooc` is staff's (#4000), players
-    are placed and staff are left.
+    `ooc` is a staff command (#4000), so players are placed and staff
+    are left. (With stock Evennia's `ooc`, which every account with
+    the Player permission may use, nobody would be.)
 
     Each account is asked under its decant lock (`decanting`), as a
     login is: the website may be building its sleeve at that moment. A

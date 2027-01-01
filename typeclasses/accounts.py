@@ -157,6 +157,19 @@ MSG_SLEEVE_TAKEN_BACK = ("|y{name} has been taken back by the account it "
 #: no character, word for word (`DefaultAccount.at_look`).
 _STOCK_NO_CHARACTER_LINE = "You don't have a character yet. Use |wcharcreate|n."
 
+#: The two lines of the out-of-character screen that name `ic` and
+#: `ooc`. They are part of `Account.ooc_appearance_template`, and are
+#: taken out for an account that does not have the commands (#4000).
+_IC_HELP_LINES = (
+    "  |wic <name>|n - enter the game as character (|wooc|n to get back here)\n"
+    "  |wic|n - enter the game as latest character controlled.\n"
+)
+
+#: Where stock Evennia names `ic` in the heading over the list of
+#: characters, word for word (`DefaultAccount.at_look`). Taken out for
+#: the same accounts.
+_STOCK_IC_IN_THE_HEADING = ", |wic <name>|n to play"
+
 
 class Account(DefaultAccount):
     """
@@ -269,11 +282,14 @@ class Account(DefaultAccount):
 
     """
 
-    #: The out-of-character screen (stock `ooc`, and `look` while out of
+    #: The out-of-character screen (`ooc`, and `look` while out of
     #: character): Evennia's own template without the two lines that
     #: named `charcreate` and `chardelete`, which the account no longer
-    #: has (#3992). Nothing else in it is changed.
-    ooc_appearance_template = """
+    #: has (#3992). Nothing else in it is changed. It is put together
+    #: around the two lines that name `ic`, so that `at_look` takes out
+    #: the very text that is in it (#4000).
+    ooc_appearance_template = (
+        """
 --------------------------------------------------------------------
 {header}
 
@@ -281,13 +297,14 @@ class Account(DefaultAccount):
 
   |whelp|n - more commands
   |wpublic <text>|n - talk on public channel
-  |wic <name>|n - enter the game as character (|wooc|n to get back here)
-  |wic|n - enter the game as latest character controlled.
-
+"""
+        + _IC_HELP_LINES
+        + """
 {characters}
 {footer}
 --------------------------------------------------------------------
-""".strip()
+"""
+    ).strip()
 
     def _sleeves_split(self):
         """Split this account's characters into (active, archived) using the
@@ -455,7 +472,7 @@ class Account(DefaultAccount):
 
         An archived sleeve is not woken, whichever door asks (#3990). It
         stays on its account's list of characters, and its puppet lock
-        names that account, so stock `ic <name>` put a player in it: in
+        names that account, so `ic <name>` put its owner in it: in
         Limbo, where every archived body is kept and `look` lists them.
         The ways on from an archived sleeve are the respawn menu and the
         website. Refused here, under every caller of this method, with
@@ -718,7 +735,16 @@ class Account(DefaultAccount):
         # `charcreate`, which the account no longer has (#3992). The
         # sentence comes out and nothing is put in its place; its next
         # login opens the character menu.
-        return text.replace(_STOCK_NO_CHARACTER_LINE, "")
+        text = text.replace(_STOCK_NO_CHARACTER_LINE, "")
+        # `ic` and `ooc` are staff's (#4000), and the screen does not
+        # name a command the account does not have. This screen belongs
+        # to an account that is in no body, so the command is asked
+        # about the account.
+        from commands.CmdAdmin import CmdIC
+        if not CmdIC().access(self, "cmd"):
+            text = text.replace(_IC_HELP_LINES, "")
+            text = text.replace(_STOCK_IC_IN_THE_HEADING, "")
+        return text
 
     def respawn_candidate(self):
         """The archived sleeve this account may respawn from, or None.
@@ -976,7 +1002,7 @@ class Account(DefaultAccount):
                 self.puppet_object(session, self.sleeve_to_wake(active_chars))
             else:
                 # No session means we can't auto-puppet - this shouldn't happen
-                self.msg("|yAuto-puppet failed: No session. Use 'ic' to connect.|n")
+                self.msg("|yAuto-puppet failed: No session. Reconnect to wake.|n")
 
 
 class Guest(DefaultGuest):

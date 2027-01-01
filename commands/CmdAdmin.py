@@ -1,4 +1,6 @@
 from evennia import Command
+from evennia.commands.default.account import CmdIC as _StockIC
+from evennia.commands.default.account import CmdOOC as _StockOOC
 from evennia.utils.search import search_object
 from commands._identity_targeting import resolve_admin_target
 from world.combat.debug import get_splattercast
@@ -22,6 +24,35 @@ def _severity_rank(condition):
         return float(value)
     return {"minor": 1.0, "moderate": 5.0,
             "severe": 7.0, "critical": 10.0}.get(str(value).lower(), 0.0)
+
+
+#: Who may go out of character and step into a body: staff (#4000).
+#: Evennia's command parser asks it of the character when the account
+#: is in one, and of the account when it is in none. In a body, staff
+#: who have quelled are answered by the lower of their own rank and the
+#: body's; out of a body quelling does not apply.
+#:
+#: A player has one sleeve: logging in wakes it and `quit` leaves it.
+#: Owner, 2026-12-31, shown a player typing `ooc` and `ic`, with the
+#: recommendation that both are taken away from players and kept for
+#: staff: "You may." And afterwards: "The game design should be setup
+#: in such a fashion where ic/ooc isn't ever required to be entered."
+#: Where the game puts a player in their sleeve itself is listed in
+#: specs/NEW_PLAYER_EXPERIENCE_SPEC.md ("`ooc` and `ic` are staff
+#: commands").
+STAFF_ONLY_LOCK = "cmd:perm(Builder)"
+
+
+class CmdIC(_StockIC):
+    # Evennia's command and its help text; only the lock is the game's.
+    __doc__ = _StockIC.__doc__
+    locks = STAFF_ONLY_LOCK
+
+
+class CmdOOC(_StockOOC):
+    # Evennia's command and its help text; only the lock is the game's.
+    __doc__ = _StockOOC.__doc__
+    locks = STAFF_ONLY_LOCK
 
 
 class CmdHeal(Command):

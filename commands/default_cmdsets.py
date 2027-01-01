@@ -446,6 +446,13 @@ class AccountCmdSet(default_cmds.AccountCmdSet):
         self.remove(CmdCharCreate())
         self.remove(CmdCharDelete())
 
+        # Stock `ooc` and `ic` are staff's (#4000): the same commands
+        # under a staff lock, put in place of Evennia's. A player has one
+        # sleeve, a login wakes it and `quit` leaves it. `ooc` took a
+        # sleeve off the grid at once for anyone who typed it.
+        self.add(CmdAdmin.CmdIC())
+        self.add(CmdAdmin.CmdOOC())
+
 
 class UnloggedinCmdSet(default_cmds.UnloggedinCmdSet):
     """

@@ -27,7 +27,8 @@ for the moment the connections are attached again.
 
 Who has `ooc` is set by each test, and not left to whatever the account's
 command set holds: stock Evennia gives it to everybody, and #4000 makes
-it staff's.
+it staff's. One class leaves it as the game has it, to tie the rule to
+the command set a real account gets.
 
 The stage is the one test_a_menu_ends_once_the_sleeve_exists uses: a real
 account and real menus, with stand-ins for its connections and for
@@ -110,6 +111,8 @@ class _Restarted(_Stage):
         self.ooc_is(ooc)
 
     def ooc_is(self, whose):
+        if whose == "as the game has it":
+            return
         commands = self.player.cmdset.current
         if whose is None:
             commands.remove("ooc")
@@ -148,6 +151,53 @@ class WhoMayStepOutOfCharacter(_Restarted):
     def test_an_account_with_no_such_command_may_not(self):
         self.ooc_is(None)
         self.assertFalse(self.may())
+
+
+class WithTheCommandSetTheGameGivesAnAccount(_Restarted):
+    """Nothing is set here: `ooc` is whatever the account's own command
+    set holds, which since #4000 is the game's, for staff."""
+
+    def test_a_player_may_not_step_out_and_staff_may(self):
+        self.assertFalse(charcreate._may_step_out_of_character(self.player))
+        for rank in ("Builder", "Admin", "Developer"):
+            with self.subTest(rank=rank):
+                self.player.permissions.add(rank)
+                self.assertTrue(
+                    charcreate._may_step_out_of_character(self.player))
+                self.player.permissions.remove(rank)
+
+    def test_a_helper_is_not_staff_for_this(self):
+        self.player.permissions.add("Helper")
+        self.assertFalse(charcreate._may_step_out_of_character(self.player))
+
+    def test_staff_who_have_quelled_still_may(self):
+        """Out of a body quelling is not read."""
+        self.player.permissions.add("Builder")
+        self.player.attributes.add("_quell", True)
+        self.assertTrue(charcreate._may_step_out_of_character(self.player))
+
+    def test_a_player_at_the_menu_gets_it_back(self):
+        window = self.opens_the_first_character_menu()
+        self.restart(ooc="as the game has it")
+        self.assertEqual(self.place(), (1, 0))
+        self.assert_at_the_menu()
+        self.assertEqual(self.times_shown(window, WELCOME), 2)
+
+    def test_a_player_with_a_sleeve_is_woken(self):
+        window = self.opens_the_first_character_menu()
+        self.restart(ooc="as the game has it")
+        body = self.made_on_the_website()
+        self.assertEqual(self.place(), (0, 1))
+        self.puppet.assert_called_once_with(window, body)
+
+    def test_staff_are_left_as_they_are(self):
+        window = self.opens_the_first_character_menu()
+        self.restart(ooc="as the game has it")
+        self.player.permissions.add("Builder")
+        before = self.sent(window)
+        self.assertEqual(self.place(), (0, 0))
+        self.assertIsNone(self.player.ndb._evmenu)
+        self.assertEqual(self.sent(window), before)
 
 
 class APlayerWithNoLivingSleeveGetsTheMenuBack(_Restarted):

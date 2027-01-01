@@ -1,11 +1,13 @@
 """An archived sleeve is not woken (#3990).
 
 An archived sleeve (dead, or shelved from the website) stays on its
-account's list of characters. Evennia's stock `ooc` and `ic` are on every
-account, the out-of-character screen listed the archived sleeve as
-"available", and its puppet lock names its account. So a player could
-type `ooc`, then `ic <name>`, and stand in the archived sleeve in Limbo,
-the room where every archived body is kept, and `look` at them.
+account's list of characters. Evennia's stock `ooc` and `ic` were on
+every account (they are staff commands now, #4000; the commands run here
+are the game's, which are Evennia's under a staff lock). The
+out-of-character screen listed the archived sleeve as "available", and
+its puppet lock names its account. So a player could type `ooc`, then
+`ic <name>`, and stand in the archived sleeve in Limbo, the room where
+every archived body is kept, and `look` at them.
 
 What is pinned here:
 
@@ -34,10 +36,11 @@ what a connection was sent is read from.
 import evennia
 from django.test import override_settings
 from evennia import create_object
-from evennia.commands.default.account import CmdIC, CmdOOC, CmdOOCLook
+from evennia.commands.default.account import CmdOOCLook
 from evennia.server.serversession import ServerSession
 from evennia.utils.test_resources import EvenniaTest
 
+from commands.CmdAdmin import CmdIC, CmdOOC
 from typeclasses.characters import Character
 from world.insurance import void_policy
 
