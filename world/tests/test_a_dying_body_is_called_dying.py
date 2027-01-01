@@ -39,8 +39,6 @@ NOT_ARCHIVED = ("Jorge Jackson I is dying and can't be archived. The death "
                 "will be recorded on its own in a minute or two.")
 LIMIT_ON_OPENING = ("You already have the maximum of 1 active character(s). "
                     "Archive an existing sleeve before creating a new one.")
-LIMIT_ON_SUBMIT = ("You may only have a maximum of 1 active character(s). "
-                   "Archive an existing sleeve to create a new one.")
 ALREADY = "A sleeve has already been decanted for you: Jorge Jackson I."
 FORM = {'first_name': "Petra", 'last_name': "Lindqvist", 'sex': "female",
         'height': "average", 'build': "average", 'desc': "",
@@ -101,14 +99,15 @@ class SubmittingAFormOnIt(_Player):
     def test_the_manual_form_with_a_dying_body(self):
         self.start_dying()
         response = self.browser.post(self.create, dict(FORM))
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Location"], self.manage)
         self.assertEqual(self.said(response), [DYING])
         self.assertEqual([c.key for c in self.account2.active_sleeves],
                          ["Jorge Jackson I"])
 
     def test_control_the_manual_form_with_a_healthy_body(self):
         response = self.browser.post(self.create, dict(FORM))
-        self.assertEqual(self.said(response), [LIMIT_ON_SUBMIT])
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(self.said(response), [ALREADY])
 
     def an_old_respawn_page(self):
         """A respawn page loaded for an earlier death; its address."""

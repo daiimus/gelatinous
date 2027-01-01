@@ -75,10 +75,9 @@ def decanting(account):
     menu. Each then made a sleeve.
 
     Under this lock the second waits for the first and then asks. It is
-    answered as a late one is: the respawn page and the menu say "A
-    sleeve has already been decanted for you"; the manual form says the
-    name is taken when it was sent twice, and gives its limit line for
-    another name.
+    answered as a late one is: the respawn page, the manual form
+    (#4008) and the menu say "A sleeve has already been decanted for
+    you".
 
     It is held:
 

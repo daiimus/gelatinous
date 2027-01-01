@@ -224,8 +224,9 @@ fails"): a body that did not finish is removed, and a sleeve that was
 made stays, with the choice not offered again. A page shows no error
 text of its own (only an error Evennia's `create` reports) and wakes
 nobody; and the first-character form, sent again by an
-account that now has its sleeve, answers with its own lines (the name is
-taken, or the limit).
+account that now has its sleeve, is answered as a respawn card sent
+late is: on Manage Sleeves, told a sleeve has already been decanted for
+it (#4008).
 
 A staff account that is in the menu because a body it was puppeting died,
 when that body belongs to another account, is owed nothing itself (the
