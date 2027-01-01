@@ -145,6 +145,14 @@ def decanting(account):
             lock.release()
 
 
+#: What an account reads when it is put out of a sleeve because the
+#: account the sleeve belongs to has woken in it (#4011). In practice
+#: that is staff: they pass every sleeve's lock, and a player is in a
+#: sleeve that is not on their own list only if staff moved it there
+#: under them.
+MSG_SLEEVE_TAKEN_BACK = ("|y{name} has been taken back by the account it "
+                         "belongs to. You are out of character.|n")
+
 #: What stock Evennia's out-of-character screen says to an account with
 #: no character, word for word (`DefaultAccount.at_look`).
 _STOCK_NO_CHARACTER_LINE = "You don't have a character yet. Use |wcharcreate|n."
@@ -468,6 +476,31 @@ class Account(DefaultAccount):
         sleeve again and is refused again, until a living sleeve is
         named.
 
+        A sleeve goes back to its own account (#4011). Staff of
+        Developer rank can step into any body, a player's sleeve
+        included, and stock Evennia then refuses that sleeve to its own
+        account ("NAME is already puppeted by another Account."), which
+        left a player who logged in out of character with no menu. When
+        the body is one of this account's own sleeves, every connection
+        of another account that is in it is put out of it and told why
+        (`MSG_SLEEVE_TAKEN_BACK`), and this account is woken in it
+        (`_take_back`). A body that stands in a room is not taken off
+        the grid and put back, it keeps its posture, and the room is
+        told nothing: it was awake and stays awake. A body that is not
+        this account's own is refused while another account is in it,
+        as before.
+
+        Owner, 2026-12-31, shown four cases with a recommendation for
+        each. The second: a player logs in while staff are in their
+        sleeve, reads "NAME is already puppeted by another Account." and
+        is left out of character; recommended, that the player gets
+        their body and the staff member is put out of it and told why.
+        (The other way was put too: the player waits and is woken when
+        staff step out.) His answer to the four: "Your recommmendation
+        is fine but situation 3 should never occur, no?" (Situation 3
+        was an account with two living sleeves, #4005.) The line the
+        other account reads was not put to him.
+
         A waking in one of the account's own sleeves is also noted as
         the sleeve it played last (`db.sleeve_played_last`, #4005), which
         is what a login follows for an account with several living
@@ -485,11 +518,177 @@ class Account(DefaultAccount):
         # here, stock `ic` included, which asks nothing of the doors
         # above it.
         with decanting(self):
-            super().puppet_object(session, obj)
+            if (session is not None and obj is not None
+                    and self._my_sleeve_is_in_other_hands(obj)):
+                self._take_back(session, obj)
+            else:
+                super().puppet_object(session, obj)
         if session is not None and self.get_puppet(session) == obj:
             self.db._last_puppet = obj
             if obj in self.characters:
                 self.db.sleeve_played_last = obj
+
+    def _my_sleeve_is_in_other_hands(self, obj):
+        """
+        Whether *obj* is this account's to take back (#4011).
+
+        That is when *obj* is on this account's own list of sleeves,
+        this account's waking would not be refused for want of access,
+        and either another account's name is on it or a connection of
+        another account is in it. An archived sleeve is refused before
+        this is asked.
+
+        Both are asked because neither follows from the other. Evennia
+        writes one name on a body, and after a Server that died it puts
+        every connection back in the body the Portal last knew it in,
+        with no check: two accounts can then be in one body, under the
+        name of whichever came back last, which may be this account's
+        own. And a name stays on a body nobody is in, after a Server
+        that died and after a connection that dropped while the Server
+        was down. Evennia's own note of whether an account is connected
+        (`is_connected`) says nothing of this body.
+        """
+        if obj not in self.characters:
+            return False
+        if not obj.access(self, "puppet"):
+            return False
+        named = obj.account
+        if named is not None and named != self:
+            return True
+        return any(s.puppet == obj and s.account is not None
+                   and s.account != self for s in obj.sessions.all())
+
+    def _take_back(self, session, obj):
+        """
+        Wake *session* in *obj*, a sleeve of this account's own that is
+        in other hands (#4011).
+
+        **Who is in the body** is asked of each connection: it is in
+        *obj* when *obj* is the body it has. The body's own list of
+        connections is not enough. It is a list of ids, and after a
+        Server that died under a Portal that stayed up it still lists
+        connections that came back in no body, or went on into another
+        one. Ids on the list whose connection is not in the body are
+        taken off it. A connection that is in the body is never taken
+        off the list without being put out.
+
+        **Nobody of another account in it:** a name was left behind.
+        There is nobody to put out or to tell. The name is taken off
+        and the waking is an ordinary one. (Left on, Evennia refuses the
+        sleeve to its own account for as long as that account is
+        connected anywhere.) A menu, an editor or a pager left open on
+        a body nobody is in is closed: it would take the first line its
+        own account typed.
+
+        **Connections of other accounts in it**, whichever account each
+        belongs to and whosever name the body carries: the sleeve
+        changes hands.
+
+        - A menu, an editor or a pager that is open on the body is
+          closed.
+        - Each of those connections is told why
+          (`MSG_SLEEVE_TAKEN_BACK`) and put out, through its own
+          account.
+        - This account is woken in it. If the body stands in a room it
+          is marked for the length of this, and its own hooks read the
+          mark and leave the room out of it
+          (`Character.at_post_unpuppet`, `at_post_puppet`). A body that
+          is off the grid is not marked (Evennia can put a connection
+          back in one after a Server that stopped alone): it is woken
+          as any sleeve is. The room is told it stirs, unless a
+          connection of this account was in the body too: the body's
+          arrival hook then takes the waking for a second window
+          joining, and the room is told nothing (#4015).
+        - Those connections are then shown the out-of-character screen,
+          each its own account's.
+
+        If that waking is refused or fails, the others are not put
+        back. When no connection of this account was in the body
+        already, nobody is in it then. A body that stood in a room
+        leaves as any body does that its last connection has left: off
+        the grid, standing, and the room is told it went vacant.
+
+        A connection in the body with no account at all is left as it
+        is. No way for one to exist is known: Evennia puts a connection
+        back in a body only together with its account.
+        """
+        listed = list(obj.sessions.all())
+        in_it = [s for s in listed if s.puppet == obj]
+        for listed_only in listed:
+            if not any(listed_only is s for s in in_it):
+                obj.sessions.remove(listed_only)
+        mine = [s for s in in_it if s.account == self]
+        theirs = [s for s in in_it
+                  if s.account is not None and s.account != self]
+        if not theirs:
+            if mine:
+                obj.account = self
+            else:
+                self._close_what_is_open_on(obj)
+                del obj.account
+            super().puppet_object(session, obj)
+            return
+        where_it_stands = obj.location is not None
+        if where_it_stands:
+            obj.ndb.changing_hands = True
+        try:
+            self._close_what_is_open_on(obj)
+            for leaving in theirs:
+                leaving.account.msg(
+                    MSG_SLEEVE_TAKEN_BACK.format(name=obj.key),
+                    session=leaving)
+                leaving.account.unpuppet_object(leaving)
+            if mine:
+                # Evennia takes a name off a body only when its last
+                # connection leaves it.
+                obj.account = self
+            super().puppet_object(session, obj)
+        finally:
+            if where_it_stands:
+                obj.ndb.changing_hands = None
+                if not obj.sessions.count():
+                    # The leaving the mark held back.
+                    try:
+                        obj.at_post_unpuppet(theirs[-1].account)
+                    except Exception:  # noqa: BLE001 — must not hide what failed the waking
+                        logger.log_trace(
+                            f"#{obj.id} could not be taken off the grid "
+                            f"after a hand-over that failed (#4011).")
+            for left in theirs:
+                if left.puppet is not None:
+                    continue
+                try:
+                    left.account.msg(
+                        left.account.at_look(
+                            target=left.account.characters, session=left),
+                        session=left)
+                except Exception:  # noqa: BLE001 — a courtesy must not undo the waking
+                    logger.log_trace(
+                        f"The out-of-character screen could not be shown "
+                        f"to account #{left.account.id} (#4011).")
+
+    @staticmethod
+    def _close_what_is_open_on(obj):
+        """Close a menu, an editor and a pager that are open on *obj*.
+        Evennia keeps each on the object that opened it (`ndb._evmenu`,
+        `ndb._eveditor`, `ndb._more`), with a command set that takes
+        lines typed there.
+
+        Not found here: an editor opened as persistent, after a reload.
+        Evennia then keeps it as stored attributes and a stored command
+        set, and rebuilds it at the next line typed."""
+        for name, close in (("_evmenu", lambda menu: menu.close_menu()),
+                            ("_eveditor", lambda editor: editor.quit()),
+                            ("_more", lambda pager: pager.page_quit(quiet=True))):
+            thing = obj.nattributes.get(name)
+            if thing is None:
+                continue
+            try:
+                close(thing)
+            except Exception:  # noqa: BLE001 — what it was doing is not ours to finish
+                logger.log_trace(
+                    f"Closing {name} on #{obj.id} at a hand-over failed "
+                    f"(#4011).")
 
     def at_look(self, target=None, session=None, **kwargs):
         """
@@ -768,9 +967,8 @@ class Account(DefaultAccount):
             # is the one of them it played last (`sleeve_to_wake`,
             # #4005). The list of them is what `ooc` shows.
             #
-            # If the waking is refused (another account is in that
-            # sleeve, #4011) the account is woken in none, as an account
-            # with one sleeve is.
+            # Another account that is in that sleeve is put out of it
+            # (`puppet_object`, #4011).
             #
             # Chosen among `active_chars`, not `self.characters`:
             # archived sleeves are dead and are not woken.

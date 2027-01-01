@@ -1564,8 +1564,22 @@ class Character(
         and are not touched.
         """
         in_the_body = self.sessions.all()
-        if (len(in_the_body) > 1
+        if ((len(in_the_body) > 1
+             or (self.ndb.changing_hands and in_the_body))
                 and not self.attributes.get("decant_announce_pending")):
+            # The sleeve was awake and stays awake. Two ways here:
+            #
+            # - a connection joins a sleeve its account is already in
+            #   (#3996);
+            # - the sleeve's own account has taken it from another
+            #   account that was in it (`Account._take_back`, #4011),
+            #   which marks the body for the length of that.
+            #
+            # The one who arrives is shown the room, a connection of its
+            # account that was already in the body is not shown it
+            # again, and the room is told nothing. Not when the decant
+            # is still owed (a first waking failed part-way): then this
+            # is the whole waking, as below.
             self.msg((self.at_look(self.location), {"type": "look"}),
                      options=None, session=in_the_body[-1])
             return
@@ -1619,7 +1633,13 @@ class Character(
         body from the grid once no sessions remain) but replaces the
         "<name> has left the game." broadcast with an identity-aware,
         properly-cased line to match the decant/stir messaging.
+
+        Not when the sleeve is changing hands (#4011): its own account
+        is about to wake in it where it stands, so it stays on the grid,
+        keeps its posture, and the room is told nothing.
         """
+        if self.ndb.changing_hands:
+            return
         if not self.sessions.count():
             if self.location:
                 from world.identity_utils import msg_room_identity
