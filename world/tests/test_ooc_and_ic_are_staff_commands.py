@@ -14,14 +14,20 @@ What is pinned here:
 * **The account command set holds the game's `ic` and `ooc`**, one of
   each, in place of Evennia's, with the stock aliases (`puppet`,
   `unpuppet`) on the same commands.
+* **Only the lock is changed**: what each does, its help text and its
+  aliases are Evennia's.
+* **What Evennia's parser answers** for a typed line, given the command
+  sets a caller has: it drops a command whose lock refuses the caller,
+  so a player's `ooc` matches nothing.
 * **Nothing on a character answers to those four names**, so the
   account's commands are the only ones a typed `ic` or `ooc` can reach.
 * **Who passes their lock.** Evennia's command parser asks the character
   when the account is in one, and the account when it is in none.
   A player: no, in a sleeve or out of one. Staff: yes, both ways. Staff
-  who have quelled are answered by the lower of their own permission and
-  their character's: in an ordinary character, no; in a character that
-  is itself staff, yes.
+  who have quelled, in a body, are answered by the lower of their own
+  rank and the body's: in a body with no staff rank, no; in one that
+  carries staff rank (a sleeve made by a staff account does), yes. Out
+  of a body quelling does not apply.
 * **The out-of-character screen does not name `ic` to an account that
   does not have it**, and still does to staff.
 
@@ -35,6 +41,7 @@ from evennia import default_cmds
 from evennia.accounts.accounts import DefaultAccount
 from evennia.commands.default.account import CmdIC as StockIC
 from evennia.commands.default.account import CmdOOC as StockOOC
+from evennia.commands.cmdparser import cmdparser
 from evennia.utils.test_resources import EvenniaTest
 
 from commands import CmdAdmin
@@ -74,9 +81,15 @@ class TheAccountCommandSet(EvenniaTest):
         self.assertIn("puppet", _named(self.ours, "ic")[0].aliases)
         self.assertIn("unpuppet", _named(self.ours, "ooc")[0].aliases)
 
-    def test_nothing_else_about_them_is_changed(self):
-        self.assertIs(CmdAdmin.CmdIC.func, StockIC.func)
-        self.assertIs(CmdAdmin.CmdOOC.func, StockOOC.func)
+    def test_only_the_lock_is_changed(self):
+        for ours, stock in ((CmdAdmin.CmdIC, StockIC),
+                            (CmdAdmin.CmdOOC, StockOOC)):
+            self.assertIs(ours.func, stock.func)
+            self.assertTrue(stock.__doc__.strip(), "harness: no help text")
+            self.assertEqual(ours.__doc__, stock.__doc__)
+            self.assertEqual(ours.aliases, stock.aliases)
+            self.assertEqual(ours.help_category, stock.help_category)
+            self.assertNotEqual(ours.locks, stock.locks)
 
     def test_nothing_on_a_character_answers_to_those_names(self):
         names = {"ic", "ooc", "puppet", "unpuppet"}
@@ -146,6 +159,54 @@ class WhoPassesTheLock(EvenniaTest):
         self.assertEqual(self.passes(self.char1), [True, True])
 
 
+class WhatTheParserAnswers(EvenniaTest):
+    """A typed line goes to Evennia's parser with the command sets the
+    caller has; the parser drops a command whose lock refuses them."""
+
+    TYPED = ("ooc", "unpuppet", "ic", "puppet", "ic somebody")
+
+    def in_a_body(self):
+        return _built(CharacterCmdSet) + _built(AccountCmdSet)
+
+    def out_of_one(self):
+        return _built(AccountCmdSet)
+
+    def found(self, caller, cmdset):
+        return [[match[2].key for match in cmdparser(line, cmdset, caller)]
+                for line in self.TYPED]
+
+    def test_a_player_in_their_sleeve_matches_nothing(self):
+        self.assertEqual(self.found(self.char2, self.in_a_body()),
+                         [[], [], [], [], []])
+
+    def test_a_player_out_of_character_matches_nothing(self):
+        self.assertEqual(self.found(self.account2, self.out_of_one()),
+                         [[], [], [], [], []])
+
+    def test_control_the_same_player_typing_look_is_matched(self):
+        found = cmdparser("look", self.in_a_body(), self.char2)
+        self.assertEqual([match[2].key for match in found], ["look"])
+
+    def test_staff_are_matched_in_a_body_and_out_of_one(self):
+        expected = [["ooc"], ["ooc"], ["ic"], ["ic"], ["ic"]]
+        self.assertEqual(self.found(self.char1, self.in_a_body()), expected)
+        self.assertEqual(self.found(self.account, self.out_of_one()), expected)
+
+    def test_a_superuser_is_matched_and_quelled_in_a_plain_body_is_not(self):
+        self.account.is_superuser = True
+        self.account.save()
+        self.account.permissions.remove("Developer")
+        self.char1.permissions.remove("Developer")
+        self.char1.locks.cache_lock_bypass(self.char1)
+        self.assertEqual(self.found(self.char1, self.in_a_body()),
+                         [["ooc"], ["ooc"], ["ic"], ["ic"], ["ic"]])
+        self.account.attributes.add("_quell", True)
+        self.addCleanup(self.account.attributes.remove, "_quell")
+        self.char1.locks.cache_lock_bypass(self.char1)
+        self.assertEqual(self.found(self.char1, self.in_a_body()),
+                         [[], [], [], [], []])
+
+
 class TheOutOfCharacterScreen(EvenniaTest):
 
     def connected(self, account):
@@ -179,13 +240,18 @@ class TheOutOfCharacterScreen(EvenniaTest):
         self.assertNotIn("|wooc|n", text)
 
     def test_the_rest_of_a_players_screen_is_as_it_was(self):
-        with_ic = self.screen(self.account2, stock=False).split("\n")
-        staff_template = self.screen(self.account).split("\n")
-        dropped = [line for line in staff_template if "|wic" in line]
-        self.assertEqual(len(dropped), 3, "harness: three lines name ic")
-        self.assertEqual(len(with_ic), len(staff_template) - 2)
-        self.assertIn("  |whelp|n - more commands", with_ic)
-        self.assertIn("  |wpublic <text>|n - talk on public channel", with_ic)
+        """Evennia's own screen for the same account, less the two help
+        lines and the end of the heading, is the player's screen."""
+        expected = self.screen(self.account2, stock=True)
+        for named in self.names_of_ic():
+            expected = expected.replace(named, "")
+        template_gap = DefaultAccount.ooc_appearance_template.format(
+            header="", sessions="", characters="", footer="")
+        self.assertIn("charcreate", template_gap, "harness: stock template")
+        ours = self.screen(self.account2).split("\n")
+        stock_lines = [line for line in expected.split("\n")
+                       if "charcreate" not in line and "chardelete" not in line]
+        self.assertEqual(ours, stock_lines)
 
     def test_staff_are_still_shown_it(self):
         text = self.screen(self.account)
