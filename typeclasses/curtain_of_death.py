@@ -11,26 +11,7 @@ Compatible with Evennia's messaging and delay systems.
 import random
 from evennia.utils import delay
 
-
-def _get_terminal_width(session=None):
-    """
-    Get terminal width from session, defaulting to 78 for MUD compatibility.
-    
-    Args:
-        session: Evennia session object to get width from
-        
-    Returns:
-        int: Terminal width in characters
-    """
-    if session:
-        # Use Evennia's built-in screen width detection
-        try:
-            detected_width = session.protocol_flags.get("SCREENWIDTH", [78])[0]
-            return max(60, detected_width)  # Minimum 60 for readability
-        except (IndexError, KeyError, TypeError):
-            # Fallback if protocol flags aren't available or malformed
-            pass
-    return 78
+from world.utils.layout import get_terminal_width, strip_color_codes, windows_of
 
 
 def _colorize_evennia(text):
@@ -74,21 +55,6 @@ def _sea_dripping(chars):
     return "".join(SEA_DRIPPING if c == SEA_INTACT else c for c in chars)
 
 
-def _strip_color_codes(text):
-    """
-    Remove Evennia color codes to get the visible text length.
-    
-    Args:
-        text (str): Text with color codes
-        
-    Returns:
-        str: Text without color codes
-    """
-    import re
-    # Remove all |x and |xx codes (where x is any character)
-    return re.sub(r'\|.', '', text)
-
-
 def curtain_of_death(text, width=None, session=None):
     """
     Create a "dripping blood" death curtain animation.
@@ -102,14 +68,14 @@ def curtain_of_death(text, width=None, session=None):
         List[str]: Animation frames
     """
     if width is None:
-        width = _get_terminal_width(session)
+        width = get_terminal_width(session)
     
     # Reserve small buffer for color codes in curtain animation
     # Since we add color codes to padding blocks, we need to account for them
     curtain_width = width - 1  # Small buffer for color code overhead
     
     # Calculate visible text length (without color codes)
-    visible_text = _strip_color_codes(text)
+    visible_text = strip_color_codes(text)
     
     # For the first frame, use the text as-is (with its color codes)
     # Center it with colored blocks, but ensure total doesn't exceed width
@@ -237,21 +203,37 @@ class DeathCurtain:
         self.character = character
         self.location = character.location
         
-        # Get session for width detection
-        self.session = None
-        if character and hasattr(character, 'sessions') and character.sessions.all():
-            self.session = character.sessions.all()[0]
-        
-        # Get terminal width for this character's session
-        self.width = _get_terminal_width(self.session)
-        
         # Create informed death message based on cause
         if message is None:
             # Always use the beautiful mixed red message for the curtain
             message = "|rA |Rred |rhaze |Rblurs |ryour |Rvision |ras |Rthe |rworld |Rslips |raway|R...|n"
         
         self.message = message
-        self.frames = curtain_of_death(message, session=self.session)
+
+        # One curtain for each connection the dying character has, at
+        # that connection's own width (#3998). An account may be in the
+        # sleeve from several windows of different widths; drawn for the
+        # first and sent to all, the curtain wrapped in a narrower one.
+        # Owner, 2026-12-31, shown that for the `stats` panel and the
+        # dying messages, with the recommendation that each window gets
+        # its own width and the curtain the same treatment: "Yeah."
+        # A list of pairs, not a mapping: two windows from one address
+        # compare, and hash, as equal.
+        windows = windows_of(character)
+        self.curtains = [(connection, curtain_of_death(message, width=width))
+                         for connection, width in windows
+                         if connection is not None]
+
+        # `session`, `width` and `frames` are the first connection's, as
+        # they were; with nobody connected, one curtain at the default
+        # width, which is what is sent while nobody is in the body.
+        self.session, self.width = windows[0]
+        self.frames = (self.curtains[0][1] if self.curtains
+                       else curtain_of_death(message, width=self.width))
+        # A wider window has more frames. The animation runs as long as
+        # the longest; a curtain that has ended sends nothing more.
+        self.length = max([len(frames) for _, frames in self.curtains]
+                          or [len(self.frames)])
         self.current_frame = 0
         self.frame_delay = 0.05  # Start slower than before (was 0.015)
         self.delay_multiplier = 1.02  # More significant slowdown (was 1.005)
@@ -284,11 +266,10 @@ class DeathCurtain:
         
     def _show_next_frame(self):
         """Show the next frame of the animation."""
-        if self.current_frame < len(self.frames):
+        if self.current_frame < self.length:
             # Send current frame to the dying character
             if self.character:
-                self.character.msg(self.frames[self.current_frame],
-                                   death_curtain=True)
+                self._send_frame(self.current_frame)
             
             self.current_frame += 1
             
@@ -299,6 +280,39 @@ class DeathCurtain:
             # Animation complete, trigger death
             self._on_animation_complete()
             
+    def _send_frame(self, index):
+        """Send frame *index* to each connection that is in the body
+        now, from that connection's own curtain.
+
+        A connection that was not there when the curtain started (the
+        player's window dropped and came back, or a second one joined)
+        has a curtain drawn for it on its first frame and is sent it
+        from the frame the animation has reached. One that has left is
+        sent nothing. While nobody is in the body the frame goes to the
+        character, as it always did.
+        """
+        in_the_body = self.character.sessions.all()
+        if not in_the_body:
+            if index < len(self.frames):
+                self.character.msg(self.frames[index], death_curtain=True)
+            return
+        for connection in in_the_body:
+            frames = self._curtain_for(connection)
+            if index < len(frames):
+                self.character.msg(frames[index], death_curtain=True,
+                                   session=connection)
+
+    def _curtain_for(self, connection):
+        """The curtain drawn for *connection*, drawing one if it has
+        none yet. By identity: sessions compare equal by address."""
+        for known, frames in self.curtains:
+            if known is connection:
+                return frames
+        frames = curtain_of_death(self.message,
+                                  width=get_terminal_width(connection))
+        self.curtains.append((connection, frames))
+        return frames
+
     def _on_animation_complete(self):
         """Finish the curtain: transition the character, then tell the room.
 

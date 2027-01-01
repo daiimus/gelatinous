@@ -20,6 +20,7 @@ This creates urgency for medical response while making death less instantaneous.
 from evennia import DefaultScript
 from evennia.utils import delay, logger
 from world.combat.debug import get_splattercast
+from world.utils.layout import msg_centered
 from world.combat.constants import (
     DEATH_PROGRESSION_DURATION,
     DEATH_PROGRESSION_CHECK_INTERVAL,
@@ -27,59 +28,6 @@ from world.combat.constants import (
 )
 import random
 import time
-import re
-
-
-def _get_terminal_width(session=None):
-    """Get terminal width from session, defaulting to 78 for MUD compatibility."""
-    if session:
-        try:
-            detected_width = session.protocol_flags.get("SCREENWIDTH", [78])[0]
-            return max(60, detected_width)  # Minimum 60 for readability
-        except (IndexError, KeyError, TypeError):
-            pass
-    return 78
-
-
-def _strip_color_codes(text):
-    """Remove Evennia color codes from text to get actual visible length."""
-    # Remove all |x codes (where x is any character) - same pattern as death curtain
-    return re.sub(r'\|.', '', text)
-
-
-def _center_text(text, width=None, session=None):
-    """Center text using same approach as curtain_of_death.py for consistency."""
-    if width is None:
-        width = _get_terminal_width(session)
-    
-    # Use same width calculation as curtain for consistent centering
-    # Reserve small buffer for color codes like the curtain does
-    message_width = width - 1  # Match curtain_width calculation
-    
-    # Split into lines and center each line - same as curtain
-    lines = text.split('\n')
-    centered_lines = []
-    
-    for line in lines:
-        if not line.strip():  # Empty line
-            centered_lines.append("")
-            continue
-            
-        # Calculate visible text length (without color codes) - same as curtain
-        visible_text = _strip_color_codes(line)
-        
-        # Use Python's built-in center method for proper centering - same as curtain  
-        centered_visible = visible_text.center(message_width)
-        
-        # Calculate the actual padding that center() applied
-        padding_needed = message_width - len(visible_text)
-        left_padding = padding_needed // 2
-        
-        # Apply the same left padding to the original colored text
-        centered_line = " " * left_padding + line
-        centered_lines.append(centered_line)
-    
-    return '\n'.join(centered_lines)
 
 
 class DeathProgressionScript(DefaultScript):
@@ -358,27 +306,14 @@ class DeathProgressionScript(DefaultScript):
         if not self._is_player_character():
             return
             
-        # Message to the dying character - use exact same approach as curtain DEATH message
-        # Get session for proper width detection, just like curtain of death does
-        session = None
-        if hasattr(character, 'sessions') and character.sessions.all():
-            session = character.sessions.all()[0]
-        
-        # Get width using the same function as curtain of death
-        width = _get_terminal_width(session)
-        
-        # Use same width calculation as curtain for consistent centering
-        # Reserve small buffer for color codes like the curtain does
-        message_width = width - 1  # Match curtain_width calculation
-        
-        # Use exact same pattern as curtain: "|r" + text.center(message_width) + "|n"
-        dying_line1 = "|R" + "You hover at the threshold between life and death.".center(message_width) + "|n"
-        dying_line2 = "|r" + "Your essence flickers like a candle in the wind...".center(message_width) + "|n"
-        dying_line3 = "|R" + "There may still be time for intervention.".center(message_width) + "|n"
-        
-        # Send each line separately with line breaks
-        centered_dying_msg = dying_line1 + "\n" + dying_line2 + "\n" + dying_line3 + "\n"
-        character.msg(centered_dying_msg, from_obj=self)
+        # Message to the dying character, centred the way the curtain
+        # is, for each of their windows at its own width.
+        msg_centered(
+            character,
+            "|RYou hover at the threshold between life and death.|n\n"
+            "|rYour essence flickers like a candle in the wind...|n\n"
+            "|RThere may still be time for intervention.|n\n",
+            from_obj=self)
         
         # Don't send observer messages - they were overwhelming and redundant
         # The death curtain already provides a vivid death notification
@@ -478,28 +413,15 @@ class DeathProgressionScript(DefaultScript):
         # Mark as permanently dead
         self.db.can_be_revived = False
         
-        # Send final death messages - use exact same approach as curtain DEATH message
-        # Get session for proper width detection, just like curtain of death does
-        session = None
-        if hasattr(character, 'sessions') and character.sessions.all():
-            session = character.sessions.all()[0]
-        
-        # Get width using the same function as curtain of death
-        width = _get_terminal_width(session)
-        
-        # Use same width calculation as curtain for consistent centering
-        # Reserve small buffer for color codes like the curtain does
-        message_width = width - 1  # Match curtain_width calculation
-        
-        # Use exact same pattern as curtain: "|r" + text.center(message_width) + "|n"
-        final_line1 = "|R" + "The darkness claims you completely...".center(message_width) + "|n"
-        final_line2 = "|r" + "Your consciousness fades into the void.".center(message_width) + "|n"
-
-        # Send each line with line breaks — PC-only; NPCs skip the
+        # Final death messages, centred the way the curtain is, for each
+        # of their windows at its own width. PC-only; NPCs skip the
         # verbose human-perspective prose.  See ``_is_player_character``.
         if self._is_player_character():
-            centered_final_msg = final_line1 + "\n" + final_line2 + "\n"
-            character.msg(centered_final_msg, from_obj=self)
+            msg_centered(
+                character,
+                "|RThe darkness claims you completely...|n\n"
+                "|rYour consciousness fades into the void.|n\n",
+                from_obj=self)
         
         # Send final death rattle to observers - this is the transition to permanent death
         if character.location:

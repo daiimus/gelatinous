@@ -15,7 +15,7 @@ never truncates**. Two of the 104 entries in `STAT_DESCRIPTORS` are 13
 characters: `"Uncomfortable"` (resonance 25-30) and `"Knowledgeable"`
 (intellect 85-90). Those rows rendered 49 characters into a 48-wide box.
 
-`_center_text` left-pads each line from its own stripped length, so it
+`center_text` left-pads each line from its own stripped length, so it
 **propagated** the overflow rather than masking it: the right border sat
 a column out, and the offending row was misaligned relative to the four
 around it.
@@ -57,8 +57,8 @@ def _fit_row(content, width=48):
 
 
 def visible(text):
-    from commands.CmdCharacter import _strip_color_codes
-    return len(_strip_color_codes(text))
+    from world.utils.layout import strip_color_codes
+    return len(strip_color_codes(text))
 
 
 class TestEveryRowIsExactlyTheBoxWidth(EvenniaTest):

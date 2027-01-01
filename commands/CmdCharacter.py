@@ -15,28 +15,8 @@ from world.combat.constants import (
     PAIR_MERGE_KEYS,
 )
 from world.medical.utils import get_medical_status_description
+from world.utils.layout import msg_centered, strip_color_codes
 import re
-
-
-# ===================================================================
-# CENTERING UTILITIES (from death_progression.py)
-# ===================================================================
-
-def _get_terminal_width(session=None):
-    """Get terminal width from session, defaulting to 78 for MUD compatibility."""
-    if session:
-        try:
-            detected_width = session.protocol_flags.get("SCREENWIDTH", [78])[0]
-            return max(60, detected_width)  # Minimum 60 for readability
-        except (IndexError, KeyError, TypeError):
-            pass
-    return 78
-
-
-def _strip_color_codes(text):
-    """Remove Evennia color codes from text to get actual visible length."""
-    # Remove all |x codes (where x is any character) - same pattern as death curtain
-    return re.sub(r'\|.', '', text)
 
 
 def _fit_row(content, width=48):
@@ -49,7 +29,7 @@ def _fit_row(content, width=48):
     (intellect 85-90) — so those rows rendered 49 characters into a
     48-wide box.
 
-    `_center_text` left-pads each line from its own stripped length, so
+    `center_text` left-pads each line from its own stripped length, so
     it propagated the overflow rather than masking it: the right border
     sat a column out and the offending row was misaligned relative to
     the four around it.
@@ -57,7 +37,7 @@ def _fit_row(content, width=48):
     Measured by length WITHOUT colour codes, because the vitals row
     carries them inline and `str.ljust` would count them.
     """
-    visible = _strip_color_codes(content)
+    visible = strip_color_codes(content)
     if len(visible) <= width:
         return content + " " * (width - len(visible))
     # Too long: clip by visible characters. Colour codes are copied
@@ -79,38 +59,6 @@ def _fit_row(content, width=48):
         else:
             i += 1
     return "".join(out)
-
-
-def _center_text(text, width=None, session=None):
-    """Center text using same approach as curtain_of_death.py for consistency."""
-    if width is None:
-        width = _get_terminal_width(session)
-    
-    # Use same width calculation as curtain for consistent centering
-    # Reserve small buffer for color codes like the curtain does
-    message_width = width - 1  # Match curtain_width calculation
-    
-    # Split into lines and center each line - same as curtain
-    lines = text.split('\n')
-    centered_lines = []
-    
-    for line in lines:
-        if not line.strip():  # Empty line
-            centered_lines.append("")
-            continue
-            
-        # Calculate visible text length (without color codes) - same as curtain
-        visible_text = _strip_color_codes(line)
-        
-        # Calculate the actual padding that center() applied
-        padding_needed = message_width - len(visible_text)
-        left_padding = padding_needed // 2
-        
-        # Apply the same left padding to the original colored text
-        centered_line = " " * left_padding + line
-        centered_lines.append(centered_line)
-    
-    return '\n'.join(centered_lines)
 
 
 # ===================================================================
@@ -484,14 +432,8 @@ class CmdStats(Command):
 {COLOR_SUCCESS}{BOX_VERTICAL}                                                {BOX_VERTICAL}{COLOR_NORMAL}
 {COLOR_SUCCESS}{BOX_BOTTOM_LEFT}{BOX_HORIZONTAL * 48}{BOX_BOTTOM_RIGHT}{COLOR_NORMAL}"""
 
-        # Get session for terminal width detection
-        session = None
-        if hasattr(caller, 'sessions') and caller.sessions.all():
-            session = caller.sessions.all()[0]
-        
-        # Center the entire stats display using death curtain approach
-        centered_string = _center_text(string, session=session)
-        caller.msg(centered_string)
+        # Centred for each of the caller's windows at its own width.
+        msg_centered(caller, string)
 
 
 class CmdLookPlace(Command):
@@ -2969,10 +2911,7 @@ class CmdMemory(Command):
         rows += [None, "REGISTERED RESIDENCE", ""]
         rows += _residence_rows(caller)
 
-        session = None
-        if hasattr(caller, "sessions") and caller.sessions.all():
-            session = caller.sessions.all()[0]
-        caller.msg(_center_text(_report_panel(rows), session=session))
+        msg_centered(caller, _report_panel(rows))
 
 
 _PANEL_WIDTH = 48
