@@ -9,54 +9,7 @@ crosses at intersections.
 from evennia.utils.evtable import EvTable
 from evennia.utils.ansi import ANSIString
 
-
-def get_terminal_width(session=None):
-    """
-    Get terminal width from session, defaulting to 78 for MUD compatibility.
-    
-    Args:
-        session: Evennia session object to get width from
-        
-    Returns:
-        int: Terminal width in characters
-    """
-    if session:
-        # Use Evennia's built-in screen width detection
-        try:
-            detected_width = session.protocol_flags.get("SCREENWIDTH", [78])[0]
-            return max(60, detected_width)  # Minimum 60 for readability
-        except (IndexError, KeyError, TypeError, AttributeError):
-            # Fallback if protocol flags aren't available or malformed
-            pass
-    return 78
-
-
-def center_text(text, width=None, session=None, fillchar=' '):
-    """
-    Center text within a given width, with automatic screen width detection.
-    
-    Args:
-        text (str): Text to center (may include color codes)
-        width (int, optional): Width to center within. If None, uses terminal width
-        session: Evennia session object for width detection
-        fillchar (str): Character to use for padding (default: space)
-        
-    Returns:
-        str: Centered text with padding
-    """
-    if width is None:
-        width = get_terminal_width(session)
-    
-    # Calculate visible length (excluding color codes)
-    visible_text = ANSIString(text).clean()
-    visible_len = len(visible_text)
-    
-    if visible_len >= width:
-        return text
-    
-    # Calculate padding
-    padding = (width - visible_len) // 2
-    return fillchar * padding + text
+from world.utils.layout import get_terminal_width
 
 
 class BoxTable(EvTable):

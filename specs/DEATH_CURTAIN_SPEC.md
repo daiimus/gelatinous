@@ -36,8 +36,9 @@ The default message is "A red haze blurs your vision as the world slips away..."
 
 - Every `▓` and `█` gets a random `|r` or `|R`; colour sequences are always terminated with `|n`.
 - Frame 0 shows the message in its own colours. From the second frame on, every remaining character, letters included, is randomly `|r` or `|R`.
-- Centring strips Evennia colour codes (`_strip_color_codes`) before working out the padding, so the message is centred by its visible length, whatever its colour codes.
-- Width: `_get_terminal_width(session)` gives the client's screen width, at least 60, or 78 if unknown. The curtain is one character narrower than that.
+- Centring strips Evennia colour codes (`strip_color_codes` in `world/utils/layout.py`) before working out the padding, so the message is centred by its visible length, whatever its colour codes.
+- Width: `get_terminal_width(session)` (`world/utils/layout.py`) gives the client's screen width, at least 60, or 78 if unknown. The curtain is one character narrower than that.
+- **One curtain for each connection** (#3998). An account may be in the dying sleeve from several windows of different widths, so `DeathCurtain` draws a curtain for each connection at that connection's own width and sends each its own frames (`_send_frame`). A wider curtain has more frames: the animation runs as long as the longest, and a curtain that has ended sends nothing more. A connection that has left the body is sent nothing; one that joins after the curtain started gets none. The dying messages that follow, the `stats` panel, the residence report and the `armor` tables are laid out the same way, once for each connection, through the one module that knows a window's width (`world/utils/layout.py`: `windows_of`, `msg_each_window`, `msg_centered`). Owner, 2026-12-31, shown `stats` typed in the narrower of two windows and the dying messages in it, laid out for the window that connected first, with the recommendation that each window gets them laid out for its own width and the curtain the same treatment: "Yeah."
 
 ### Timing
 

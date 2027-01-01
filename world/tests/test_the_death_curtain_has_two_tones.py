@@ -14,9 +14,8 @@ what did not happen.
 """
 from evennia.utils.test_resources import EvenniaTest
 
-from typeclasses.curtain_of_death import (
-    _strip_color_codes, curtain_of_death,
-)
+from typeclasses.curtain_of_death import curtain_of_death
+from world.utils.layout import strip_color_codes
 
 #: Written out rather than imported from the module under test. Importing
 #: the constants would make this file fail to LOAD against the unfixed
@@ -32,7 +31,7 @@ class TestTheDeathCurtainHasTwoTones(EvenniaTest):
 
     def setUp(self):
         super().setUp()
-        self.frames = [_strip_color_codes(f)
+        self.frames = [strip_color_codes(f)
                        for f in curtain_of_death(MESSAGE)]
 
     def test_the_animation_runs_at_all(self):
@@ -61,7 +60,7 @@ class TestTheDeathCurtainHasTwoTones(EvenniaTest):
     def test_a_message_too_long_to_pad_still_drips(self):
         """The other width branch. With no room to pad, `.center` was a
         no-op for a second reason, so this case needs its own frame."""
-        long_frames = [_strip_color_codes(f)
+        long_frames = [strip_color_codes(f)
                        for f in curtain_of_death("no. " * 60)]
         self.assertGreater(len(long_frames), 10)
         self.assertTrue(any(SEA_DRIPPING in f for f in long_frames[1:])

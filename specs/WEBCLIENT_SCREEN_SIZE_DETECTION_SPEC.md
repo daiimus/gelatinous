@@ -102,16 +102,28 @@ to `window`, so there is no console-callable measuring function.
 
 ## Who uses the reported size
 
-There are four readers of `SCREENWIDTH` in this repo:
+There is one reader of `SCREENWIDTH` in this repo: `get_terminal_width()` in
+`world/utils/layout.py` (#3998). Everything that is laid out for a width
+goes through that module:
 
-| Reader | What it formats |
+| Screen | How it uses the width |
 |---|---|
-| `get_terminal_width()` in `world/utils/boxtable.py`, reached only from `commands/CmdArmor.py` | the `armor` table |
-| `_get_terminal_width()` in `typeclasses/death_progression.py` | the death sequence |
-| `_get_terminal_width()` in `typeclasses/curtain_of_death.py` | the death curtain |
-| `_get_terminal_width()` in `commands/CmdCharacter.py` | the character sheet |
+| the `armor` tables (`commands/CmdArmor.py`, `world/utils/boxtable.py`) | `msg_each_window` |
+| the character sheet (`stats`) and the residence report (`commands/CmdCharacter.py`) | `msg_centered` |
+| the dying messages (`typeclasses/death_progression.py`) | `msg_centered` |
+| the death curtain (`typeclasses/curtain_of_death.py`) | `windows_of`: one curtain for each window |
 
-- **All four clamp with `max(60, detected_width)`.** Anything a client
+- **Each window gets its own layout.** An account may be in one sleeve from
+  several connections of different widths. `msg_each_window(character,
+  render)` calls `render` with each window's width and sends what it returns
+  to that window alone; `msg_centered(character, text)` is the same for a
+  block that only needs centring. Each screen used to measure the first
+  connection and send one text to all of them. Owner, 2026-12-31, shown the
+  `stats` panel and the dying messages in the narrower of two windows, laid
+  out for the wider one, with the recommendation that each window gets them
+  laid out for its own width: "Yeah." A new screen that centres or sizes
+  itself uses these two and does not read a session's width itself.
+- **The width is clamped with `max(60, detected_width)`.** Anything a client
   reports below 60 columns is discarded. The client floors at 40 columns, so
   a phone that reports 40–59 columns still gets output 60 wide.
 - **Combat.** No file under `world/combat/` reads screen width. Combat
@@ -121,7 +133,7 @@ There are four readers of `SCREENWIDTH` in this repo:
   consumer: `_handle_kill()` in `world/combat/attack.py` calls
   `show_death_curtain()`, and `typeclasses/curtain_of_death.py` scales the
   curtain to the reported width. The curtain is sent only to the character
-  who died, at that character's reported width.
+  who died, to each of their windows at that window's reported width.
 - **Height.** Nothing in this repo's own code reads `SCREENHEIGHT`. The client
   sends it and Evennia stores it, but only Evennia's own code can use it.
 

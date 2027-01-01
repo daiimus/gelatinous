@@ -6,7 +6,8 @@ Commands for checking armor condition, effectiveness, and coverage.
 
 from evennia import Command
 from random import randint
-from world.utils.boxtable import BoxTable, get_terminal_width
+from world.utils.boxtable import BoxTable
+from world.utils.layout import msg_each_window
 from world.combat.constants import (
     COLOR_SUCCESS,
     COLOR_NORMAL,
@@ -191,11 +192,12 @@ class CmdArmor(Command):
         # Add centered header using BoxTable's built-in functionality
         table.add_header("ARMOR STATUS", center=center_headers)
 
-        # Center the entire table on screen if caller has a session
-        sessions = caller.sessions.all()
-        if sessions:
-            centered_output = table.center_on_screen(session=sessions[0])
-            caller.msg(f"\n{centered_output}")
+        # Centred in each of the caller's windows for that window's own
+        # width (#3998). With no window it is sent as it is.
+        if caller.sessions.all():
+            msg_each_window(
+                caller,
+                lambda width: f"\n{table.center_on_screen(screen_width=width)}")
         else:
             caller.msg(f"\n{table}")
 
@@ -322,12 +324,11 @@ class CmdArmor(Command):
         # Add centered header
         table.add_header("ARMOR COVERAGE MAP", center=center_headers)
 
-        # Center the table on screen
-        sessions = caller.sessions.all()
-        session = sessions[0] if sessions else None
-        centered_table = table.center_on_screen(session=session)
-
-        caller.msg(f"\n{centered_table}")
+        # Centred in each of the caller's windows for that window's own
+        # width (#3998).
+        msg_each_window(
+            caller,
+            lambda width: f"\n{table.center_on_screen(screen_width=width)}")
 
     def _show_effectiveness_matrix(self, caller):
         """Show armor effectiveness vs damage types."""
@@ -365,12 +366,11 @@ class CmdArmor(Command):
         # Add centered header
         table.add_header("ARMOR EFFECTIVENESS MATRIX", center=center_headers)
 
-        # Center the table on screen
-        sessions = caller.sessions.all()
-        session = sessions[0] if sessions else None
-        centered_table = table.center_on_screen(session=session)
-
-        caller.msg(f"\n{centered_table}")
+        # Centred in each of the caller's windows for that window's own
+        # width (#3998).
+        msg_each_window(
+            caller,
+            lambda width: f"\n{table.center_on_screen(screen_width=width)}")
         caller.msg(
             "\n|xNote: Final effectiveness = Base % × (Armor Rating / 10)|n"
         )
@@ -604,17 +604,10 @@ class CmdArmor(Command):
         header_parts.append(" " * rating_label_padding_left + rating_label)
         header_line = "".join(header_parts)
 
-        if center_headers:
-            sessions = caller.sessions.all()
-            session = sessions[0] if sessions else None
-            screen_width = get_terminal_width(session)
-            header_width = len(header_line)
-            padding = (screen_width - header_width) // 2
-            header_line = " " * padding + header_line
-            # Store padding for use on data lines
-            line_padding = " " * padding
-        else:
-            line_padding = ""
+        # The lines are built flush left. When the view is centred, each
+        # window gets them padded for its own width at the end (#3998).
+        header_width = len(header_line)
+        line_padding = ""
 
         output_lines.append(header_line)
         output_lines.append("")  # Blank line after header
@@ -755,7 +748,14 @@ class CmdArmor(Command):
             output_lines.pop()
 
         # Send to player
-        caller.msg("\n".join(output_lines))
+        if center_headers:
+            def centred(width):
+                padding = " " * ((width - header_width) // 2)
+                return "\n".join(padding + line if line else line
+                                 for line in output_lines)
+            msg_each_window(caller, centred)
+        else:
+            caller.msg("\n".join(output_lines))
 
 
 class CmdArmorRepair(Command):
