@@ -817,9 +817,8 @@ def one_decant_at_a_time(step: Callable) -> Callable:
 
     The menu's way out for an account that has its sleeve already is
     under the lock too (#4006): `already_decanted` is one of these
-    steps, and `ended_because_the_sleeve_exists` asks and acts under it.
-    The respawn pick (`_respawn_process_choice`) asks outside it and
-    acts through `already_decanted`, which waits.
+    steps, and `ended_because_the_sleeve_exists` and the respawn pick
+    (`_respawn_process_choice`) ask under it.
 
     The step keeps its name, which is how the menu finds it.
     """
@@ -1015,7 +1014,9 @@ def already_decanted(caller, raw_string, **kwargs):
     new sleeve is the one played last.
 
     With no living sleeve at all (it was archived in the moment since
-    the question was asked) this step says nothing, and the pointer to
+    the question was asked; or the question was asked without the lock,
+    after a wait for it ran out, of a body whose build then failed)
+    this step says nothing, and the pointer to
     the dead sleeve is kept. The menu's own notes are cleared and the
     menu closes, which disconnects the connection that typed with
     "Sleeve decantation incomplete", as an abandoned menu does
@@ -1321,9 +1322,14 @@ def _respawn_process_choice(caller, raw_string, **kwargs):
     old_char = caller.ndb.charcreate_old_character
 
     # The respawn was finished through another door while this menu sat
-    # open: nothing here can be chosen any more.
-    if _has_its_sleeve_already(caller):
-        return "already_decanted"
+    # open: nothing here can be chosen any more. Asked under the
+    # account's decant lock (#4006), so that the answer is about what
+    # a page that is still building will have left: its body is on the
+    # account's list before it is finished, and is taken off again if
+    # the build fails.
+    with decanting(caller):
+        if _has_its_sleeve_already(caller):
+            return "already_decanted"
 
     if choice == "1":
         return "respawn_confirm_template", {"template_idx": 0}

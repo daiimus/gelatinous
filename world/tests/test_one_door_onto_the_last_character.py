@@ -82,7 +82,10 @@ class TestOneDoorOntoTheLastCharacter(TestCase):
         import inspect
         from web.website.views import characters as web
 
-        # The part of a login that reads the account's sleeves (#4006).
+        # The part of a login that reads the account's sleeves (#4006),
+        # and the login calls that part.
         self.assertIn("respawn_candidate",
                       inspect.getsource(Account._wake_or_decant))
+        self.assertIn("self._wake_or_decant(session)",
+                      inspect.getsource(Account.at_post_login))
         self.assertIn("respawn_candidate", inspect.getsource(web))
