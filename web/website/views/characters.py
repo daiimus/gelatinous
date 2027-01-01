@@ -268,7 +268,9 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
         from world.insurance import PolicyRefused, forfeit_policy
         
         choice = request.POST.get('sleeve_choice')
-        
+        # The sleeve this submit makes, once it is made (#4014).
+        character = None
+
         try:
             # THE PAGE MAY BE OLD (#3931). It was shown while the account
             # was waiting to respawn; by the time a card is submitted the
@@ -314,13 +316,12 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
                 # Flash clone inherits sex from old character automatically
                 # No need to override - create_flash_clone() handles inheritance
                 character = create_flash_clone(account, old_character)
-                
-                messages.success(
-                    request,
+
+                decanted = (
                     f"Flash clone '{character.name}' decanted successfully! "
                     f"Consciousness transfer complete."
                 )
-                
+
             else:
                 # Create from template: the cards of the page load this
                 # form came from (#3965), not of the newest load.
@@ -348,26 +349,16 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
                 # (#3667, Q5): the dead body's own record goes.
                 if old_character:
                     forfeit_policy(old_character)
-                
-                messages.success(
-                    request,
+
+                decanted = (
                     f"Character '{character.name}' decanted successfully! "
                     f"GRIM: Grit {character.grit}, Resonance {character.resonance}, "
                     f"Intellect {character.intellect}, Motorics {character.motorics}"
                 )
-            
+
             # WEB-CREATED CHARACTERS: Make invisible until puppeted
-            # Set location to None (standard Evennia unpuppet behavior)
-            # This makes them invisible in room until first puppet/login
-            # Save spawn location for restoration during at_pre_puppet
-            from evennia.objects.models import ObjectDB
-            from django.conf import settings as django_settings
-            spawn_location = ObjectDB.objects.get_id(django_settings.START_LOCATION)
-            if not spawn_location:
-                spawn_location = character.location  # Fallback to creation location
-            character.db.prelogout_location = spawn_location
-            character.location = None
-            
+            spawn_location = self.wait_off_the_grid(character)
+
             # Debug logging via the combat audit sink (lazy import —
             # keep web module load independent of the game packages)
             from world.combat.debug import get_splattercast
@@ -384,7 +375,10 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
             
             # Clean up session data
             request.session.pop('respawn_rolls', None)
-            
+
+            # Said last: a step above that fails is answered by
+            # `a_later_step_failed`, and only one of the two speaks.
+            messages.success(request, decanted)
             return HttpResponseRedirect(self.success_url)
 
         except PolicyRefused as refusal:
@@ -402,13 +396,89 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
             logging.getLogger('evennia').exception(
                 "Sleeve decantation failed for account %s", account.key
             )
+            if character is not None:
+                return self.a_later_step_failed(request, account, character)
             messages.error(
                 request,
                 "Sleeve decantation failed due to an internal error. "
                 "Please try again or contact staff."
             )
             return HttpResponseRedirect(self.success_url)
-    
+
+    @staticmethod
+    def wait_off_the_grid(character):
+        """
+        Take a sleeve made on the website off the grid until its account
+        logs in, and note where it wakes. Returns that room.
+
+        Set location to None (standard Evennia unpuppet behavior): this
+        makes the sleeve invisible in the room until its first puppet.
+        The spawn location is saved for `at_pre_puppet` to restore.
+        """
+        from evennia.objects.models import ObjectDB
+        from django.conf import settings as django_settings
+        spawn_location = ObjectDB.objects.get_id(django_settings.START_LOCATION)
+        if not spawn_location:
+            spawn_location = character.location  # Fallback to creation location
+        character.db.prelogout_location = spawn_location
+        character.location = None
+        return spawn_location
+
+    def a_later_step_failed(self, request, account, character):
+        """
+        Answer a respawn card when the sleeve was made and a step after
+        it failed (#4014).
+
+        The two builders undo their own work: a body they could not
+        finish is removed, and a policy they took is put back. What this
+        page does once a builder has returned is outside that: the body
+        is finished and on the account. The page used to answer any
+        failure there with "Sleeve decantation failed", which was false,
+        and leave the rest undone: the body standing in the staging
+        room, where its account's next login would wake it, and the
+        respawn still recorded as owed.
+
+        The telnet menu's steps end in the sleeve when that happens, not
+        back at the choice ("When the last step fails",
+        NEW_PLAYER_EXPERIENCE_SPEC.md). So does this. What the page
+        would have done after the build is done here as far as it can
+        be, each step on its own so that one failing does not stop the
+        next; the player lands on Manage Sleeves and reads the line
+        `already_decanted` uses, which is true of them. The failure is
+        in the log (`handle_respawn_submission`); the page does not
+        show it.
+
+        Not retried: giving up the dead body's policy on a fresh start
+        (`forfeit_policy`). Nothing runs between the build and that
+        call, so when it is what failed, trying again fails again. The
+        record then stays on file for a dead body.
+        """
+        import logging
+        log = logging.getLogger('evennia')
+
+        def off_the_grid():
+            if character.location is not None:
+                self.wait_off_the_grid(character)
+
+        def no_longer_owed():
+            account.db.last_character = None
+
+        def drop_the_cards():
+            request.session.pop('respawn_rolls', None)
+
+        for step in (off_the_grid, no_longer_owed, drop_the_cards):
+            try:
+                step()
+            except Exception:  # noqa: BLE001 — each on its own
+                log.exception(
+                    "After a sleeve was made for account %s, %s failed too",
+                    account.key, step.__name__)
+        messages.warning(
+            request,
+            f"A sleeve has already been decanted for you: {character.key}."
+        )
+        return HttpResponseRedirect(self.success_url)
+
     def already_decanted(self, request, sleeves):
         """
         Answer a respawn choice from an account that has its living sleeve.
@@ -525,65 +595,99 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
             return self.form_invalid(form)
         
         if character:
-            # Set GRIM stats (using AttributeProperty) - ensure integers
-            character.grit = int(form.cleaned_data['grit'])
-            character.resonance = int(form.cleaned_data['resonance'])
-            character.intellect = int(form.cleaned_data['intellect'])
-            character.motorics = int(form.cleaned_data['motorics'])
-            
-            # Set sex (using AttributeProperty)
-            character.sex = sex
+            # A BODY THAT DOES NOT FINISH IS REMOVED (#4014). The body
+            # is on the account from the moment `create` returns, and
+            # what follows is the rest of making it: without its stats,
+            # its height and build, its stack and its place off the grid
+            # it is half a sleeve. If a step here raised, the request
+            # ended in an error page and the body stayed: a living
+            # sleeve the player was never told they had, standing in the
+            # staging room, where their next login would wake it. The
+            # telnet menu's last step removes its own the same way
+            # (`first_char_finalize`).
+            try:
+                # Set GRIM stats (using AttributeProperty) - ensure integers
+                character.grit = int(form.cleaned_data['grit'])
+                character.resonance = int(form.cleaned_data['resonance'])
+                character.intellect = int(form.cleaned_data['intellect'])
+                character.motorics = int(form.cleaned_data['motorics'])
 
-            # Identity axes (#2449). Without BOTH of these `get_sdesc`
-            # falls through to `return self.key` and every stranger in
-            # the room reads the player's real name instead of "a lanky
-            # man" — permanently, in room contents, look, combat lines
-            # and every `msg_room_identity` broadcast. The telnet door
-            # has always set them; this one never did, and nothing
-            # downstream backfills.
-            character.height = form.cleaned_data['height']
-            character.build = form.cleaned_data['build']
-            
-            # Set Stack/clone tracking (matching telnet charcreate.py)
-            import uuid
-            import time
-            character.db.stack_id = str(uuid.uuid4())
-            character.db.original_creation = time.time()
-            character.db.current_sleeve_birth = time.time()
-            character.unarchive_character()   # attribute + sleeve-tag index in sync
+                # Set sex (using AttributeProperty)
+                character.sex = sex
 
-            # The one-shot decant scene (#2449). Every other creation
-            # point sets this — template respawn, flash clone, telnet
-            # first character — and NEW_PLAYER_EXPERIENCE_SPEC says it is
-            # "set at every creation point incl. web". Only this path was
-            # silent, so the one player the scene was written for, a
-            # brand-new website registration, got the routine re-login
-            # line instead.
-            character.db.decant_announce_pending = True
+                # Identity axes (#2449). Without BOTH of these `get_sdesc`
+                # falls through to `return self.key` and every stranger in
+                # the room reads the player's real name instead of "a lanky
+                # man" — permanently, in room contents, look, combat lines
+                # and every `msg_room_identity` broadcast. The telnet door
+                # has always set them; this one never did, and nothing
+                # downstream backfills.
+                character.height = form.cleaned_data['height']
+                character.build = form.cleaned_data['build']
 
-            # The manifest (#3033) — same stamp every other creation
-            # path now makes, so a web sleeve is not a blank record.
-            from world.manifest import ensure_manifest
-            ensure_manifest(character)
-            # death_count defaults to 1 via AttributeProperty in Character class
-            
-            # WEB-CREATED CHARACTERS: Make invisible until puppeted
-            # Set location to None (standard Evennia unpuppet behavior)
-            # This makes them invisible in room until first puppet/login
-            # Save spawn location for restoration during at_pre_puppet
-            character.db.prelogout_location = spawn_location
-            character.location = None
-            
-            # Debug logging via the combat audit sink (lazy import —
-            # keep web module load independent of the game packages)
-            from world.combat.debug import get_splattercast
-            get_splattercast().msg(
-                f"WEB_CHAR_CREATE: {character.key} created via web (first-time), "
-                f"location set to None for invisibility. "
-                f"Will be restored to "
-                f"{getattr(spawn_location, 'key', '?')} on telnet login."
-            )
-            
+                # Set Stack/clone tracking (matching telnet charcreate.py)
+                import uuid
+                import time
+                character.db.stack_id = str(uuid.uuid4())
+                character.db.original_creation = time.time()
+                character.db.current_sleeve_birth = time.time()
+                character.unarchive_character()   # attribute + sleeve-tag index in sync
+
+                # The one-shot decant scene (#2449). Every other creation
+                # point sets this — template respawn, flash clone, telnet
+                # first character — and NEW_PLAYER_EXPERIENCE_SPEC says it is
+                # "set at every creation point incl. web". Only this path was
+                # silent, so the one player the scene was written for, a
+                # brand-new website registration, got the routine re-login
+                # line instead.
+                character.db.decant_announce_pending = True
+
+                # The manifest (#3033) — same stamp every other creation
+                # path now makes, so a web sleeve is not a blank record.
+                from world.manifest import ensure_manifest
+                ensure_manifest(character)
+                # death_count defaults to 1 via AttributeProperty in Character class
+
+                # WEB-CREATED CHARACTERS: Make invisible until puppeted
+                # Set location to None (standard Evennia unpuppet behavior)
+                # This makes them invisible in room until first puppet/login
+                # Save spawn location for restoration during at_pre_puppet
+                character.db.prelogout_location = spawn_location
+                character.location = None
+            except Exception:
+                import logging
+                log = logging.getLogger('evennia')
+                log.exception(
+                    "First-character decant failed for account %s after "
+                    "the body was made", account.key)
+                try:
+                    from commands.charcreate import discard_unfinished_sleeve
+                    discard_unfinished_sleeve(account, character)
+                except Exception:  # noqa: BLE001 — the answer is still owed
+                    log.exception(
+                        "The unfinished body of account %s could not be "
+                        "removed", account.key)
+                messages.error(self.request, "Character creation failed.")
+                return self.form_invalid(form)
+
+            # From here the sleeve is finished and theirs. A debug line
+            # that cannot be sent does not unmake it.
+            try:
+                # Debug logging via the combat audit sink (lazy import —
+                # keep web module load independent of the game packages)
+                from world.combat.debug import get_splattercast
+                get_splattercast().msg(
+                    f"WEB_CHAR_CREATE: {character.key} created via web (first-time), "
+                    f"location set to None for invisibility. "
+                    f"Will be restored to "
+                    f"{getattr(spawn_location, 'key', '?')} on telnet login."
+                )
+            except Exception:  # noqa: BLE001 — the sleeve is made
+                import logging
+                logging.getLogger('evennia').exception(
+                    "The debug line for account %s's first sleeve could "
+                    "not be sent", account.key)
+
             messages.success(
                 self.request,
                 f"Character '{character.name}' decanted successfully! "

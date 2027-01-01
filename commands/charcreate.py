@@ -426,7 +426,7 @@ def validate_grim_distribution(grit, resonance, intellect, motorics):
     return (True, None)
 
 
-def _discard_unfinished_sleeve(account, char):
+def discard_unfinished_sleeve(account, char):
     """
     Remove a body whose creation did not finish.
 
@@ -515,7 +515,7 @@ def create_character_from_template(account, template, sex="ambiguous"):
         char.db.decant_announce_pending = True
     except Exception:
         if char is not None:
-            _discard_unfinished_sleeve(account, char)
+            discard_unfinished_sleeve(account, char)
         raise
 
     return char
@@ -722,7 +722,7 @@ def create_flash_clone(account, old_character):
         renew_perpetual(record, char)
     except Exception:
         if char is not None:
-            _discard_unfinished_sleeve(account, char)
+            discard_unfinished_sleeve(account, char)
         restore_policy(record)
         raise
 
@@ -2514,7 +2514,7 @@ def first_char_finalize(caller, raw_string, **kwargs):
         char.db.current_sleeve_birth = time.time()
     except Exception as e:
         if char is not None:
-            _discard_unfinished_sleeve(caller, char)
+            discard_unfinished_sleeve(caller, char)
         # A name collision is the one failure a player can DO something
         # about, so it gets its own message and goes back to the name
         # prompt (#2550). `renaming` brings them straight back to the
