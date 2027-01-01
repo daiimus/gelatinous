@@ -260,6 +260,74 @@ the same account that came back in no body is then left as it is.
 📋 UNBUILT (#4015), which lists what else such a start leaves, and a death
 that completes in the second a reload takes to stop the Server.
 
+### A sleeve goes back to its own account (#4011)
+
+Staff of Developer rank can step into any body, a player's sleeve
+included. Stock Evennia then refuses that sleeve to its own account ("NAME
+is already puppeted by another Account."), which left a player who logged
+in connected and out of character, with no menu.
+
+When an account wakes in a sleeve of its own and another account's
+connections are in it, those connections are put out of the body and the
+sleeve's own account is woken in it (`Account._take_back`). It is done
+under every door that wakes a body (`Account.puppet_object`): a login, the
+end of the character menu, and staff's `ic` for a sleeve of their own.
+
+- **The room** is told nothing. The body was awake and stays awake: it is
+  not taken off the grid and put back, and it keeps its posture
+  (`Character.at_post_unpuppet` and `at_post_puppet` read a mark the
+  hand-over sets on the body for its length).
+- **The one who arrives** is shown the room, once, and wakes wherever the
+  other account left the body. If the sleeve's decant is still owed (the
+  other account's first waking failed part-way) they get the whole first
+  waking instead, and the room the decant scene.
+- **The other account** reads "NAME has been taken back by the account it
+  belongs to. You are out of character." (`MSG_SLEEVE_TAKEN_BACK`) and is
+  then shown the out-of-character screen. In practice that is staff. Not
+  put to the owner.
+- **A menu, an editor or a pager open on the body** (`describe`, `bug`, a
+  long `help`) is closed first: Evennia keeps it on the body, where it
+  would take lines the sleeve's own account typed. Not found: an editor
+  opened as persistent (stock `@desc/edit`), after a reload; Evennia then
+  keeps it as stored attributes and rebuilds it at the next line.
+
+Owner, 2026-12-31, asked whether to build a small menu that wakes a player
+who is out of character: "I don't think a new menu makes sense. The game
+design should be setup in such a fashion where ic/ooc isn't ever required
+to be entered. Mind you, this would be subject to change." Then shown four
+cases with a recommendation for each. The second: a player logs in while
+staff are in their sleeve, reads "NAME is already puppeted by another
+Account." and is left out of character; recommended, that the player gets
+their body and the staff member is put out of it and told why. (The other
+way was put too: the player waits and is woken when staff step out.) His
+answer to the four: "Your recommmendation is fine but situation 3 should
+never occur, no?" (Situation 3 was an account with two living sleeves.)
+
+**Another account's name left on the sleeve, with nobody of that account
+in it** (a Server that died; a connection that dropped while the Server
+was down): the name is taken off and the waking is an ordinary one. Nobody
+is told, and nobody is put out of anything. Left on, Evennia refuses the
+sleeve to its own account for as long as that other account is connected
+anywhere. Who is in the body is asked of each connection (it is in the
+sleeve when the sleeve is the body it has), because after a Server that
+died the body's own list still names connections that came back in no
+body or went on into another one; those are taken off the list.
+
+**If the waking is then refused or fails** (Evennia's limit of one body at
+a time for an account below Developer; an error), nobody is in the body.
+It leaves as any body does that its last connection has left: off the
+grid, standing, and the room is told it went vacant. The other account is
+not put back.
+
+Unchanged: an account is refused a body that is not its own while another
+account is in it; an archived sleeve is refused whoever is in it; nobody is
+put out of a sleeve whose lock refuses its own account.
+
+Not covered: when the other account was the first ever to wake in the
+sleeve (a sleeve made on the website, stepped into by staff before its own
+account), it has read the decant scene and the policy card, and the
+sleeve's own account is not shown them again.
+
 ### Several living sleeves (#4005)
 
 An account may hold one living sleeve. Staff are exempt from the limit,
@@ -294,9 +362,9 @@ into.
 - A dying sleeve counts as living until its death is recorded, as it does
   for an account with one sleeve: if it was played last, the login wakes
   the account in it.
-- If another account is in the chosen sleeve, the waking is refused with
-  Evennia's line and the account is woken in none, as an account with one
-  sleeve is. 📋 UNBUILT (#4011: the sleeve's own account takes it).
+- If another account is in the chosen sleeve, it is put out and the
+  sleeve's own account wakes in it ("A sleeve goes back to its own
+  account").
 - A login waits for a sleeve the website is still building
   (`Account._wake_or_decant` runs under the account's decant lock,
   #4006).
@@ -721,7 +789,7 @@ capitalization only at genuine sentence starts, #1588).
 | Event | Player sees | Room sees |
 |-------|-------------|-----------|
 | First puppet ever | framed decant block, then the room (telnet doors only today — see below), then "A card is taped inside the pod lid: SLEEVE POLICY: …" (every door, #3667); on the telnet first-character door, then "Type help for a list of commands." | the tech scene: pod cracked, envelope unzipped, body peeled from the nutrigel (one-shot `db.decant_announce_pending`, set at every creation point incl. web) |
-| Later logins (nobody of the account in the sleeve yet) | the room | "{Actor} stirs as consciousness returns." |
+| Later logins (nobody of the account in the sleeve yet) | the room | "{Actor} stirs as consciousness returns." Nothing, when the account takes the sleeve from another account that is in it ("A sleeve goes back to its own account"). |
 | Logout | — | "{Actor} goes still, eyes emptying to static; the vacant sleeve is quietly gone." (stow-away behavior preserved: `prelogout_location`, body off-grid) |
 
 **A connection that joins** a sleeve its account is already in (a second
