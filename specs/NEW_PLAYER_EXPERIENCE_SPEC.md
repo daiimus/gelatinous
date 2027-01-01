@@ -136,6 +136,15 @@ when it does not simply succeed:
   menu, and at a lone login, before the step on show is reached (#3986;
   see "A menu left open while the sleeve is made elsewhere"). The respawn
   pick and the steps that decant ask it again for themselves.
+  The three steps that decant (and only they) ask and build under the
+  account's decant lock (`one_decant_at_a_time`, #4002), which the
+  website's page holds for the whole of a submit: a submit cannot land
+  between one of those steps' question and its build, and of two decants
+  at the same moment the second waits and finds the first's sleeve. The
+  question asked of every line typed, at a lone login and at the respawn
+  pick is not under the lock: it can be answered "it has its sleeve"
+  while the website is still building that sleeve. 📋 UNBUILT (#4006;
+  `WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Edge cases, 4).
   What is checked (`_has_its_sleeve_already`): the account has a living
   sleeve, and either is owed no respawn (`Account.respawn_owed()`) or has
   no free slot. The website asks the same before it acts on a card

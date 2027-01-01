@@ -45,7 +45,8 @@ class _Caller:
     and what the nodes ask an account before a decant (#3932): a free
     slot, no living sleeve, one connected session. `_evmenu` is None
     because a real ndb reads None for a name nobody set, and the nodes
-    ask it which connection answered the menu (#3958)."""
+    ask it which connection answered the menu (#3958). `id` is how a
+    step that decants finds the account's decant lock (#4002)."""
     class _NDB:
         def __init__(self):
             self.charcreate_data = {}
@@ -56,6 +57,7 @@ class _Caller:
     def __init__(self):
         self.ndb = _Caller._NDB(); self.seen = []
         self.sessions = _Caller._Sessions()
+        self.id = -1
     def msg(self, text=None, **kw):
         if text is not None: self.seen.append(str(text))
     def check_available_slots(self, **kw):

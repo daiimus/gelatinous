@@ -24,6 +24,7 @@ from evennia.web.website.views.characters import (
 )
 
 # Import forms module (Evennia pattern)
+from typeclasses.accounts import decanting
 from web.website import forms
 
 # How many loads of the Decant Sleeve page keep their cards (#3965). Every
@@ -202,9 +203,27 @@ class CharacterCreateView(EvenniaCharacterCreateView):
         return render(request, 'website/character_respawn_create.html', context)
     
     def post(self, request, *args, **kwargs):
-        """Handle both respawn and first character creation."""
+        """
+        Handle both respawn and first character creation, one submit at
+        a time for the account (#4002).
+
+        Each request is answered on a thread of its own, so two submits
+        of one page (a double click) used to run side by side: both
+        asked whether the account had its sleeve before either had built
+        one, and both built. Under the account's decant lock the second
+        waits for the first to finish, and is then answered as a late
+        submit is. A respawn card: by `already_decanted`. The manual
+        form: its name is checked before its limit, so sent twice it
+        reads "That name is already taken." (its own new sleeve has the
+        name), and with another name the limit line of `form_valid`.
+        See `decanting` in typeclasses/accounts.py.
+        """
         account = request.user
-        
+        with decanting(account):
+            return self._submit(request, account, *args, **kwargs)
+
+    def _submit(self, request, account, *args, **kwargs):
+        """What `post` does under the account's decant lock."""
         # Check if this is a respawn submission
         if 'sleeve_choice' in request.POST:
             return self.handle_respawn_submission(request, account)
@@ -383,9 +402,11 @@ class CharacterCreateView(EvenniaCharacterCreateView):
 
         `last_character` is left alone here. The telnet menu clears it at
         this point; it runs on the game's own thread. A page runs on a web
-        thread beside it, where a second submit can arrive while the first
-        is still building its sleeve, and a clear made then would outlive
-        a build that failed.
+        thread beside it, and a death can be half recorded there when the
+        question is asked (the pointer set, the archived flag not yet): a
+        clear made then would lose a respawn that is still owed. (A second
+        submit no longer arrives while the first is building: `post` holds
+        the account's decant lock, #4002.)
 
         Args:
             sleeves (list): The account's living sleeves, at least one.
