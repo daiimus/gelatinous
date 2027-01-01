@@ -154,7 +154,7 @@ A character made on the web (first-time or respawn) must not stand in the world 
 1. The player connects.
 2. The game's own `Account.at_post_login` (typeclasses/accounts.py) puppets the account's single active sleeve; `AUTO_PUPPET_ON_LOGIN` is False. With no active sleeve it starts the telnet decant menu instead, and with several it shows a picker.
 3. Evennia's built-in `at_pre_puppet` (`DefaultCharacter`, evennia/objects/objects.py) sees `location is None` and restores the character to `db.prelogout_location` (or home).
-4. The character appears in the game world. On this first puppet `Character.at_post_puppet` sees `decant_announce_pending`, plays the decant scene to the room and shows the player the sleeve-policy card; later logins show "{actor} stirs as consciousness returns."
+4. The character appears in the game world. On this first puppet `Character.at_post_puppet` sees `decant_announce_pending`, plays the decant scene to the room and shows the player the sleeve-policy card; later logins show "{actor} stirs as consciousness returns." (a second connection that joins a sleeve already awake shows nothing to the room: `NEW_PLAYER_EXPERIENCE_SPEC.md` §5)
 
 ### Later sessions
 - **Quit**: `Character.at_post_unpuppet` posts an in-fiction exit line to the room, stands the body up, stores `prelogout_location` and sets location to None.

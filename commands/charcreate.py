@@ -875,7 +875,8 @@ def _wake_in(caller: Any, char: Any) -> None:
 
     The second connection to wake joins the first the way a second login
     joins a character in play: Evennia tells both that the sleeve is
-    shared, and `at_post_puppet` shows the room.
+    shared, and `at_post_puppet` shows the room to the one that joins
+    (#3996).
 
     The others follow the one that typed. A failure in waking it is
     raised before any of them is tried, as it was when it was the only
