@@ -283,6 +283,72 @@ class Account(DefaultAccount):
         """This account's archived sleeves (tag-indexed, one query)."""
         return self._sleeves_split()[1]
 
+    def newest_sleeve(self, living):
+        """The one of *living* (sleeves) that was made last, or None for
+        none."""
+        living = list(living)
+        if not living:
+            return None
+        return max(living, key=lambda body: body.date_created)
+
+    def sleeve_to_wake(self, living):
+        """
+        The one of *living*, this account's living sleeves, that a login
+        wakes it in (#4005).
+
+        An account has one living sleeve, and is woken in that. Staff may
+        hold several, and a player can be given a second by staff's hand.
+        With several it is the sleeve of its own that the account played
+        last: `db.sleeve_played_last`, which `puppet_object` notes when
+        the account wakes in one of its own sleeves.
+
+        Owner, 2026-12-31, asked whether to build a small menu that
+        wakes a player who is out of character: "I don't think a new menu
+        makes sense. The game design should be setup in such a fashion
+        where ic/ooc isn't ever required to be entered. Mind you, this
+        would be subject to change." Then shown four cases with a
+        recommendation for each. The third: an account with two living
+        sleeves logs in, is shown a list of them and picks with
+        `ic <name>`; recommended, that the game wakes it in the sleeve it
+        played last. His answer to the four: "Your recommmendation is
+        fine but situation 3 should never occur, no?" Answered: for a
+        player it should not; this is for when staff's hand causes it,
+        and for staff accounts.
+
+        Evennia's own note, `db._last_puppet`, is not what is read. It
+        is written at other times than a waking in a sleeve: when an
+        account's first character is made, by stock `ic` for a body it
+        was refused, and for any body staff step into (an NPC, another
+        account's sleeve).
+
+        When there is no note, or the sleeve it names is not among the
+        living (it died, or was removed), it is the newest
+        (`newest_sleeve`). Not put to the owner. An account that had
+        several living sleeves before this was built has no note until
+        it next wakes in one.
+
+        A sleeve that is dying counts as living until its death is
+        recorded, here as at a login with one sleeve: an account whose
+        sleeve played last is dying is woken in it.
+
+        The end of a character menu does not ask this: it wakes the
+        account in the sleeve that was decanted (`already_decanted`).
+
+        Args:
+            living: The account's living sleeves (`active_sleeves`).
+
+        Returns:
+            The sleeve to wake the account in, or None when there is
+            none.
+        """
+        living = list(living)
+        if len(living) < 2:
+            return living[0] if living else None
+        last = self.db.sleeve_played_last
+        if last in living:
+            return last
+        return self.newest_sleeve(living)
+
     def check_available_slots(self, **kwargs):
         """
         Override Evennia's default to exclude archived characters from slot count.
@@ -361,6 +427,13 @@ class Account(DefaultAccount):
         refused `ic <archived sleeve>`, `ic` with no name asks for that
         sleeve again and is refused again, until a living sleeve is
         named.
+
+        A waking in one of the account's own sleeves is also noted as
+        the sleeve it played last (`db.sleeve_played_last`, #4005), which
+        is what a login follows for an account with several living
+        sleeves (`sleeve_to_wake`). Only a waking writes it, and only for
+        a sleeve on the account's own list: a refusal, and a body staff
+        step into, leave it as it was.
         """
         if (session is not None and obj is not None
                 and getattr(obj, "is_archived", False)):
@@ -370,12 +443,14 @@ class Account(DefaultAccount):
         super().puppet_object(session, obj)
         if session is not None and self.get_puppet(session) == obj:
             self.db._last_puppet = obj
+            if obj in self.characters:
+                self.db.sleeve_played_last = obj
 
     def at_look(self, target=None, session=None, **kwargs):
         """
         The out-of-character screen lists the sleeves an account can wake
         in, so archived sleeves are left out of it (#3990), as they are
-        from the list a login shows (#2614). Stock `ooc`, and `look` while
+        when a login picks the sleeve to wake (#2614, #4005). Stock `ooc`, and `look` while
         out of character, hand this the account's whole list.
 
         If that leaves nothing, the list is shown as it was handed over.
@@ -564,7 +639,7 @@ class Account(DefaultAccount):
         # else connected, a character menu that has nothing left to ask
         # (`ended_because_the_sleeve_exists`) is ended here, before
         # anything is typed: it says a sleeve has already been decanted
-        # and wakes them in it (or shows the list, with several living
+        # and wakes them in it (the newest, with several living
         # sleeves), which is what the login is for. With another
         # connection on the account the menu is left to the first line
         # typed into it. Connections are told apart by identity: two
@@ -603,33 +678,23 @@ class Account(DefaultAccount):
             except ImportError as e:
                 # Graceful fallback if charcreate not available yet
                 self.msg("|rCharacter creation system not available. Please contact an admin.|n")
-        elif len(active_chars) == 1:
-            # Exactly one active character - auto-puppet for convenience
+        else:
+            # A living sleeve: the account is woken in it. With several
+            # (staff may hold several; a player only by staff's hand) it
+            # is the one of them it played last (`sleeve_to_wake`,
+            # #4005). The list of them is what `ooc` shows.
+            #
+            # If the waking is refused (another account is in that
+            # sleeve, #4011) the account is woken in none, as an account
+            # with one sleeve is.
+            #
+            # Chosen among `active_chars`, not `self.characters`:
+            # archived sleeves are dead and are not woken.
             if session:
-                self.puppet_object(session, active_chars[0])
+                self.puppet_object(session, self.sleeve_to_wake(active_chars))
             else:
                 # No session means we can't auto-puppet - this shouldn't happen
                 self.msg("|yAuto-puppet failed: No session. Use 'ic' to connect.|n")
-        else:
-            # Multiple active sleeves — show the selection screen.
-            #
-            # This was `pass`, under a comment reading "the default OOC
-            # behavior will handle this". The default is
-            # `DefaultAccount.at_post_login`'s multi-character branch —
-            # which THIS METHOD REPLACES, deliberately without calling
-            # `super()` (see the docstring above, #2613). So nothing
-            # handled it: an account with two or more active sleeves
-            # logged in to silence. No list, no prompt, and no hint that
-            # `ic <name>` was the way out, since the only place that was
-            # written down was the comment (#2614).
-            #
-            # Scoped to `active_chars` rather than the default's
-            # `self.characters`: archived sleeves are dead and must not
-            # appear in a picker that implies they can be puppeted.
-            self.msg(
-                self.at_look(target=active_chars, session=session),
-                session=session,
-            )
 
 
 class Guest(DefaultGuest):

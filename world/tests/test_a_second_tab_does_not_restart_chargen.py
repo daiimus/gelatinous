@@ -51,6 +51,9 @@ def _account(active=(), menu=None):
     acc.db.last_character = None
     acc.ndb._evmenu = menu
     acc.respawn_candidate = Account.respawn_candidate.__get__(acc, Account)
+    # The real picker too (#4005): a bare MagicMock hands back a stand-in,
+    # not the account's sleeve.
+    acc.sleeve_to_wake = Account.sleeve_to_wake.__get__(acc, Account)
     acc.at_post_login = Account.at_post_login.__get__(acc, Account)
     return acc
 

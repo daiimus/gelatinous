@@ -954,24 +954,31 @@ def already_decanted(caller, raw_string, **kwargs):
     with a living sleeve on the account `_charcreate_exit_callback`
     leaves the session connected.
 
-    With one living sleeve, every connection that is at the menu is
-    woken in it (`_wake_in`). With several, they are shown the list and
-    this step wakes nobody.
+    Every connection that is at the menu is woken in the sleeve
+    (`_wake_in`). With several living sleeves, which staff may hold, it
+    is the newest (`Account.newest_sleeve`, #4005): the one that was
+    decanted, at the website while this menu sat open or by the step
+    that has just failed. It is not the one a login would pick, the
+    sleeve played last: staff whose other sleeve was played last would
+    be told that one "has already been decanted" for them and put in
+    it, and the new sleeve would go unmentioned. Once woken here, the
+    new sleeve is the one played last.
+
+    With no living sleeve at all (it was archived in the moment since
+    the question was asked) this step says nothing, and the pointer to
+    the dead sleeve is kept. The menu's own notes are cleared and the
+    menu closes, which disconnects the connection that typed with
+    "Sleeve decantation incomplete", as an abandoned menu does
+    (`_charcreate_exit_callback`). The next login opens the menu again.
     """
-    sleeves = caller.active_sleeves
-    session = _menu_session(caller)
+    char = caller.newest_sleeve(caller.active_sleeves)
     _cleanup_charcreate_ndb(caller)
+    if char is None:
+        return None
     # With a living sleeve there is nothing left to respawn from, as after
     # any finished respawn. The next death sets it again.
     caller.db.last_character = None
 
-    if len(sleeves) != 1:
-        # More than one (staff): the list a login shows, not a guess.
-        caller.msg("|yYou already have living sleeves.|n")
-        caller.msg(caller.at_look(target=sleeves, session=session))
-        return None
-
-    char = sleeves[0]
     caller.msg(f"|yA sleeve has already been decanted for you: |c{char.key}|y. "
                f"Transferring consciousness.|n")
     try:
