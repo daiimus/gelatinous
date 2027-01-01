@@ -1563,6 +1563,15 @@ class Character(
         two lines about a sleeve being shared come from `puppet_object`
         and are not touched.
         """
+        if self.ndb.changing_hands:
+            # The sleeve's own account has taken it from another account
+            # that was in it (`Account.puppet_object`, #4011). It was
+            # awake and stays awake: the one who arrives is shown the
+            # room, and the room is told nothing.
+            self.msg((self.at_look(self.location), {"type": "look"}),
+                     options=None)
+            return
+
         in_the_body = self.sessions.all()
         if (len(in_the_body) > 1
                 and not self.attributes.get("decant_announce_pending")):
@@ -1619,7 +1628,13 @@ class Character(
         body from the grid once no sessions remain) but replaces the
         "<name> has left the game." broadcast with an identity-aware,
         properly-cased line to match the decant/stir messaging.
+
+        Not when the sleeve is changing hands (#4011): its own account
+        is about to wake in it where it stands, so it stays on the grid,
+        keeps its posture, and the room is told nothing.
         """
+        if self.ndb.changing_hands:
+            return
         if not self.sessions.count():
             if self.location:
                 from world.identity_utils import msg_room_identity
