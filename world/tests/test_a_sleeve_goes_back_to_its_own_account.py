@@ -677,9 +677,20 @@ class SeveralAccountsPutBackInOneBody(_Staged):
         self.assertEqual(list(self.sleeve.sessions.all()), [window])
         self.assertEqual(self.sleeve.account, self.player)
         self.assertEqual(self.room_lines(), [])
-        # Each is shown its own account's screen.
-        self.assertTrue(self.read(thirds_window, "more commands"),
-                        self.texts_sent(thirds_window))
+        # Each is shown its own account's screen: the screen names the
+        # account it belongs to.
+        self.assertNotEqual(third.key, self.staff.key)
+        # (Not keyed by connection: Evennia's connections compare equal
+        # when they come from one address, as these two do.)
+        staffs, thirds = ([text for text in self.texts_sent(window)
+                           if "more commands" in text]
+                          for window in (self.session, thirds_window))
+        self.assertEqual([len(staffs), len(thirds)], [1, 1],
+                         [staffs, thirds])
+        self.assertIn(third.key, thirds[0])
+        self.assertNotIn(self.staff.key, thirds[0])
+        self.assertIn(self.staff.key, staffs[0])
+        self.assertNotIn(third.key, staffs[0])
 
     def test_staff_in_it_under_the_players_own_name_are_put_out(self):
         """The player's window came back last, so the name on the body
@@ -748,9 +759,41 @@ class SeveralAccountsPutBackInOneBody(_Staged):
         self.assertIn("stirs", self.room_lines()[0])
         self.assertIsNone(self.sleeve.ndb.changing_hands)
 
-    def test_control_put_back_in_is_what_evennia_refuses(self):
-        """Without the take-back this state refuses the player: stock
-        Evennia's own waking, asked directly."""
+    def test_a_connection_with_no_account_in_the_body_is_left_as_it_is(self):
+        """No way for one to exist is known. If one did, there is no
+        account to put it out through, and a login must not fail on
+        it."""
+        self.staff_step_in()
+        self.sleeve.sessions.clear()
+        self.session.puppet = None
+        self.session.puid = None
+        nobody = self.connect(None, 95)
+        self.assertIsNone(nobody.account)
+        self.sleeve.sessions.add(nobody)
+        nobody.puid = self.sleeve.id
+        nobody.puppet = self.sleeve
+
+        def gone():
+            nobody.puppet = None
+            nobody.puid = None
+            if nobody.sessid in evennia.SESSION_HANDLER:
+                del evennia.SESSION_HANDLER[nobody.sessid]
+
+        self.addCleanup(gone)
+        self.assertEqual(self.sleeve.account, self.staff)
+
+        window = self.log_in()
+
+        self.assertEqual(window.puppet, self.sleeve)
+        self.assertEqual(nobody.puppet, self.sleeve)
+        self.assertEqual(self.sleeve.account, self.player)
+        self.assertEqual(len(self.sleeve.sessions.all()), 2)
+
+    def test_control_staff_put_back_in_it_alone_is_what_evennia_refuses(self):
+        """With staff put back in the sleeve under their own name, and
+        nobody else in it, stock Evennia's own waking refuses the
+        player. (Several accounts in it are refused or not by whose
+        name came last.)"""
         self.put_back_in(self.session)
         with mock.patch.object(self.player, "at_post_login"):
             window = self.log_in()

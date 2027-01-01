@@ -302,13 +302,18 @@ can then be in one body under the name of the one that came back last,
 which may be the sleeve's own. A connection is in the sleeve when the
 sleeve is the body it has; the body's own list of connections is a list
 of ids that after such a stop still names connections that came back in
-no body or went on into another one, and those ids are taken off it.
+no body or went on into another one. When a sleeve is taken back those
+ids are taken off its list. (On a body nothing is taken back from they
+stay: #4015.)
 
 **A body that is off the grid** with another account's connection in it
 (Evennia can put one back there after a Server that stopped alone, #4015)
 is not handed over quietly: the connection is put out and told, and the
-body then arrives as any sleeve does that is woken, and the room is told
-it stirs.
+body is then woken as any sleeve is. The room is told it stirs (or given
+the decant scene, if that is still owed). Not when a connection of the
+sleeve's own account was in that body too: the arrival is then taken for
+a second window joining, the room is told nothing, and the window that
+was already in it is not shown the room (#4015).
 
 Owner, 2026-12-31, asked whether to build a small menu that wakes a player
 who is out of character: "I don't think a new menu makes sense. The game
@@ -332,10 +337,11 @@ body is closed when nobody at all is in it. (The body may have stood in
 its room all that time with nobody in it; the room is told it stirs.)
 
 **If the waking is then refused or fails** (Evennia's limit of one body at
-a time for an account below Developer; an error), nobody is in the body.
-It leaves as any body does that its last connection has left: off the
-grid, standing, and the room is told it went vacant. Those put out are not
-put back.
+a time for an account below Developer; an error), those put out are not
+put back. When no connection of the sleeve's own account was in the body
+already, nobody is in it then, and a body that stood in a room leaves as
+any body does that its last connection has left: off the grid, standing,
+and the room is told it went vacant.
 
 Unchanged: an account is refused a body that is not its own while another
 account is in it; an archived sleeve is refused whoever is in it; nobody is

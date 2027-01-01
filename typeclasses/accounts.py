@@ -594,14 +594,23 @@ class Account(DefaultAccount):
           mark and leave the room out of it
           (`Character.at_post_unpuppet`, `at_post_puppet`). A body that
           is off the grid is not marked (Evennia can put a connection
-          back in one after a Server that stopped alone): it arrives as
-          any sleeve does that is woken, and the room is told.
-        - Those connections are then shown the out-of-character screen.
+          back in one after a Server that stopped alone): it is woken
+          as any sleeve is. The room is told it stirs, unless a
+          connection of this account was in the body too: the body's
+          arrival hook then takes the waking for a second window
+          joining, and the room is told nothing (#4015).
+        - Those connections are then shown the out-of-character screen,
+          each its own account's.
 
-        If that waking is refused or fails, nobody is in the body. It
-        then leaves as any body does that its last connection has left:
-        off the grid, standing, and the room is told it went vacant. The
-        others are not put back.
+        If that waking is refused or fails, the others are not put
+        back. When no connection of this account was in the body
+        already, nobody is in it then. A body that stood in a room
+        leaves as any body does that its last connection has left: off
+        the grid, standing, and the room is told it went vacant.
+
+        A connection in the body with no account at all is left as it
+        is. No way for one to exist is known: Evennia puts a connection
+        back in a body only together with its account.
         """
         listed = list(obj.sessions.all())
         in_it = [s for s in listed if s.puppet == obj]
