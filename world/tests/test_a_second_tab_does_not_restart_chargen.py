@@ -58,6 +58,8 @@ def _account(active=(), menu=None):
     # The part of a login that reads the sleeves is a method of its own
     # (#4006); bound for real, or the stand-in account does nothing.
     acc._wake_or_decant = Account._wake_or_decant.__get__(acc, Account)
+    # And the opening of the menu (#4012).
+    acc.open_character_menu = Account.open_character_menu.__get__(acc, Account)
     return acc
 
 

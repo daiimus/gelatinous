@@ -93,8 +93,10 @@ def decanting(account):
       (#4006): a login (`Account._wake_or_decant`), the menu's way out
       for an account that has its sleeve already
       (`ended_because_the_sleeve_exists`, `_respawn_process_choice`,
-      `already_decanted`), and every waking itself
-      (`Account.puppet_object`, which `ic` reaches too).
+      `already_decanted`), every waking itself
+      (`Account.puppet_object`, which `ic` reaches too), and the
+      placing of connections after a restart
+      (`place_connections_after_a_restart`, #4012).
 
     The thread that holds it may take it again, so a door keeps it
     across the call beneath. One lock for each account: another
@@ -503,7 +505,8 @@ class Account(DefaultAccount):
         account does not have (#3992). An account is in that
         state only if its living sleeve was shelved on the website while
         it was out of character; what it should be shown then is not
-        decided.
+        decided. (After a restart of the Server such an account is
+        given the character menu, if it has no `ooc` it may use: #4012.)
         """
         from evennia.utils.utils import is_iter
         if target and is_iter(target):
@@ -616,6 +619,46 @@ class Account(DefaultAccount):
         with decanting(self):
             self._wake_or_decant(session)
 
+    def open_character_menu(self, archived_sleeves):
+        """
+        Open the character menu for this account, which has no living
+        sleeve: the respawn choice when a respawn is owed, the
+        first-character menu otherwise.
+
+        Asked by a login (`_wake_or_decant`), and after a restart of the
+        Server for an account it left with no menu and no way back in
+        (`place_connections_after_a_restart` in commands/charcreate.py,
+        #4012).
+
+        Args:
+            archived_sleeves: The account's archived sleeves, as
+                `_sleeves_split` gives them.
+        """
+        # Import here to avoid circular imports
+        try:
+            from commands.charcreate import start_character_creation
+
+            # Restore last_character if it's missing but we have archived characters
+            # This handles cases where last_character was cleared or lost
+            if not self.db.last_character and archived_sleeves:
+                # Most recently archived sleeve (tag-indexed split above)
+                self.db.last_character = max(
+                    archived_sleeves,
+                    key=lambda c: c.db.archived_date or 0)
+
+            # Check if they have a last_character (from death or manual archival)
+            # If so, use respawn flow with flash clone + template options
+            # Validated, not read raw (#2615) — the same check the
+            # web respawn view makes, so the two doors cannot
+            # disagree about what is respawnable.
+            old_character = self.respawn_candidate()
+            is_respawn = old_character is not None
+
+            start_character_creation(self, is_respawn=is_respawn, old_character=old_character)
+        except ImportError:
+            # Graceful fallback if charcreate not available yet
+            self.msg("|rCharacter creation system not available. Please contact an admin.|n")
+
     def _wake_or_decant(self, session):
         """
         Put a connection that has just logged in where it belongs: at the
@@ -718,31 +761,7 @@ class Account(DefaultAccount):
 
         # CRITICAL: Only start character creation if there are ZERO active characters
         if not active_chars:
-            # No active characters - start character creation
-            # Import here to avoid circular imports
-            try:
-                from commands.charcreate import start_character_creation
-                
-                # Restore last_character if it's missing but we have archived characters
-                # This handles cases where last_character was cleared or lost
-                if not self.db.last_character and archived_sleeves:
-                    # Most recently archived sleeve (tag-indexed split above)
-                    self.db.last_character = max(
-                        archived_sleeves,
-                        key=lambda c: c.db.archived_date or 0)
-                
-                # Check if they have a last_character (from death or manual archival)
-                # If so, use respawn flow with flash clone + template options
-                # Validated, not read raw (#2615) — the same check the
-                # web respawn view makes, so the two doors cannot
-                # disagree about what is respawnable.
-                old_character = self.respawn_candidate()
-                is_respawn = old_character is not None
-                
-                start_character_creation(self, is_respawn=is_respawn, old_character=old_character)
-            except ImportError as e:
-                # Graceful fallback if charcreate not available yet
-                self.msg("|rCharacter creation system not available. Please contact an admin.|n")
+            self.open_character_menu(archived_sleeves)
         else:
             # A living sleeve: the account is woken in it. With several
             # (staff may hold several; a player only by staff's hand) it

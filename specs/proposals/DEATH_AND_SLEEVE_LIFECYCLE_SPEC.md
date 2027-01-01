@@ -190,7 +190,9 @@ so after a refused `ic <archived sleeve>`, `ic` with no name is refused too
 until a living sleeve is named. `look <name>` while out of character still
 shows an archived sleeve's appearance. Whether players keep stock `ooc` and
 `ic` at all is not decided, nor what an account with no living sleeve is shown
-when it is out of character without the character menu.
+when it is out of character without the character menu. (After a restart of
+the Server an account in that state that has no `ooc` it may use is given
+the character menu: #4012, `NEW_PLAYER_EXPERIENCE_SPEC.md`.)
 
 **Sleeve attributes (canonical list):**
 

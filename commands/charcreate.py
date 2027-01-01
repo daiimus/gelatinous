@@ -877,10 +877,13 @@ def _menu_session(caller):
     return connected[0] if connected else None
 
 
-#: Said to a connection that a waking left out of the sleeve: by the
-#: closing step when its own try fails (`already_decanted`), and to one
-#: of the others that did not wake beside the connection that typed
-#: (`_wake_in`, #4004).
+#: Said to a connection that a waking left out of the sleeve because
+#: the waking raised: by the closing step when its own try fails
+#: (`already_decanted`), to one of the others that did not wake beside
+#: the connection that typed (`_wake_in`, #4004), and to one that a
+#: restart's placing could not wake (`place_connections_after_a_restart`,
+#: #4012). Not said of a waking Evennia refuses by message: it has said
+#: why, and reconnecting would be refused the same way.
 MSG_RECONNECT_TO_WAKE = "|yReconnect to wake in it.|n"
 
 
@@ -1301,6 +1304,165 @@ def start_character_creation(account, is_respawn=False, old_character=None):
             cmd_on_exit=_charcreate_exit_callback,
             **_NO_MENU_BUILTINS,
         )
+
+
+def _may_step_out_of_character(account: Any) -> bool:
+    """
+    Whether *account* has an `ooc` command that it may use.
+
+    An account that has goes out of character when it chooses, and may
+    be found there because it chose to be. An account that has not did
+    not choose it. Asked of the command itself, in the account's own
+    command set, and not of a rank: who has `ooc` is decided where the
+    command's lock is (#4000).
+    """
+    commands = account.cmdset.current
+    command = commands.get("ooc") if commands is not None else None
+    return command is not None and bool(command.access(account, "cmd"))
+
+
+def _tell_it_to_reconnect(account: Any, connection: Any) -> None:
+    """Tell *connection* its waking failed. A failure in the telling is
+    logged and goes no further: the account's other windows are still
+    to be tried."""
+    from evennia.utils import logger
+    try:
+        account.msg(MSG_RECONNECT_TO_WAKE, session=connection)
+    except Exception:  # noqa: BLE001 — the other windows are still tried
+        logger.log_trace(
+            f"A connection of account #{account.id} could not be told to "
+            f"reconnect (#4012).")
+
+
+def place_connections_after_a_restart() -> tuple:
+    """
+    Put the connections that a restart of the Server left out of
+    character where a login would put them (#4012). Returns how many
+    character menus were opened and how many connections were woken.
+
+    The character menu lives in memory: EvMenu keeps itself in the
+    account's `ndb` and its commands in a command set that is not
+    persistent, and what the player has answered so far is in `ndb`
+    too. A restart of the Server clears all of it, and the Portal keeps
+    the connection. A player who was at the menu was left connected,
+    out of character, with nothing on the screen but Evennia's restart
+    notice, and no line they typed was answered by a menu.
+
+    Owner, 2026-12-31, asked whether to build a small menu that wakes a
+    player who is out of character: "I don't think a new menu makes
+    sense. The game design should be setup in such a fashion where
+    ic/ooc isn't ever required to be entered. Mind you, this would be
+    subject to change." Then shown four cases with a recommendation for
+    each. The first: the game reloads while a player is at the character
+    menu, the menu vanishes, and they are connected with nothing on
+    screen; recommended, that the game puts the menu back for them after
+    the reload. His answer to the four: "Your recommmendation is fine
+    but situation 3 should never occur, no?" (Situation 3 was an account
+    with two living sleeves, #4005.)
+
+    **Who is placed.** A connected account of the game's own kind that
+    has no menu, has a connection in no body, and has no `ooc` command
+    it may use (`_may_step_out_of_character`). Such an account has no
+    command to get itself back in, so the game does it:
+
+    - with no living sleeve, the character menu is opened as a login
+      opens it (`Account.open_character_menu`): the respawn choice when
+      a respawn is owed (with three sleeves newly rolled), the
+      first-character menu otherwise, from its first screen. What was
+      answered before the restart is gone: it was in memory too. Not
+      when one of the account's connections is in a body;
+    - with a living sleeve, each of its connections that is in no body
+      is woken in the sleeve a login would wake it in
+      (`Account.sleeve_to_wake`), as at the end of the menu (`_wake_in`,
+      #4004): a connection whose waking raises is told to reconnect
+      (`MSG_RECONNECT_TO_WAKE`) and the others are still tried; a waking
+      Evennia refuses by message is said once, by Evennia, and the
+      others are not tried. This second case was not one of the owner's
+      four. It is the same stranding: the player had the menu open and
+      made their sleeve on the website (#3986), and the restart took
+      the menu that would have woken them at their next line; or they
+      had typed `ooc` before it became a staff command.
+
+    **Who is left as they are.** An account that may use `ooc`: it may
+    be out of character because it chose to be. With no living sleeve
+    too: staff with no sleeve of their own are not put at the character
+    menu by a restart, nor given back one they were at. (The owner's
+    case was a player at the menu; this narrowing was not put to him.)
+    Stock Evennia gives `ooc` to every account with the Player
+    permission, which every account the game makes has: while that
+    stands this places nobody. Where `ooc` is staff's (#4000), players
+    are placed and staff are left.
+
+    Each account is asked under its decant lock (`decanting`), as a
+    login is: the website may be building its sleeve at that moment. A
+    failure with one account is logged and does not stop the rest.
+
+    Called once the connections that were open are attached again
+    (`at_server_start` in server/conf/at_server_startstop.py), after
+    every start of the Server.
+
+    **What it can rely on.** After a reload or a reset Evennia puts
+    each connection back in the body it was in: the Server hands the
+    Portal that record as it stops. After a Server that died under a
+    Portal that stayed up, the Portal's record is as old as the last
+    reload: a connection can come back in no body though it was
+    playing, or in a body it has left since. The first is placed here
+    like any other. The second is not looked for: a connection Evennia
+    has put back in a body it should not be in, an archived sleeve
+    among them, is left there, and so is another window of the same
+    account that came back in no body (#4015, which lists what else a
+    start of that kind leaves).
+    """
+    import evennia
+    from evennia.utils import logger
+
+    from typeclasses.accounts import Account
+
+    opened = woken = 0
+    asked = set()
+    for session in evennia.SESSION_HANDLER.get_sessions():
+        account = session.account
+        if not isinstance(account, Account) or account.id in asked:
+            continue
+        asked.add(account.id)
+        try:
+            if account.ndb._evmenu is not None:
+                continue
+            connections = list(account.sessions.all())
+            in_no_body = [s for s in connections if not s.puppet]
+            if not in_no_body or _may_step_out_of_character(account):
+                continue
+            with decanting(account):
+                living, archived = account._sleeves_split()
+                if not living:
+                    if len(in_no_body) < len(connections):
+                        continue
+                    account.open_character_menu(archived)
+                    menu = account.ndb._evmenu
+                    if menu is not None and menu.nodetext:
+                        opened += 1
+                    continue
+                sleeve = account.sleeve_to_wake(living)
+                for connection in in_no_body:
+                    try:
+                        account.puppet_object(connection, sleeve)
+                    except Exception:  # noqa: BLE001 — the other windows are still tried
+                        logger.log_trace(
+                            f"A connection of account #{account.id} was "
+                            f"not woken after the restart (#4012).")
+                        _tell_it_to_reconnect(account, connection)
+                        continue
+                    if account.get_puppet(connection) != sleeve:
+                        # Evennia refused by message, and has told every
+                        # connection of the account why. The others
+                        # would be refused the same way.
+                        break
+                    woken += 1
+        except Exception:  # noqa: BLE001 — one account must not stop the rest
+            logger.log_trace(
+                f"Account #{account.id} was not placed after the restart "
+                f"(#4012).")
+    return opened, woken
 
 
 # =============================================================================
