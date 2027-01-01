@@ -1369,11 +1369,14 @@ def _out_of_archived_sleeves(account: Any, connections: list) -> list:
     the death, Evennia puts the connection back in the body that record
     names, with no hook and no access check (`ServerSession.at_sync`),
     so the refusal of archived sleeves in `Account.puppet_object`
-    (#3990) is never asked. The record is that old when the death
-    finished in the moment after a reload's hand-over, or when the
-    Server died some time after the death. The player was then inside
-    the archived body with no respawn menu and nothing on screen, until
-    they reconnected.
+    (#3990) is never asked. The record is that old when the Server
+    died some time after the death, whether or not the player has
+    respawned since. It is also that old for a beheading that finishes
+    in the moment after a reload's hand-over: a beheading is completed
+    by a delayed call, which a stopping Server does not pause; any
+    other death is completed by its script, which is paused before the
+    hand-over. The player was then inside the archived body with no
+    respawn menu and nothing on screen, until they reconnected.
 
     Owner, 2027-01-01, shown that case and what would change (after a
     restart, the game checks for a connection sitting in an archived
@@ -1383,11 +1386,19 @@ def _out_of_archived_sleeves(account: Any, connections: list) -> list:
 
     Taken out here with Evennia's own `unpuppet_object`; the placing
     that follows then finds the connection in no body and treats it as
-    any other. Whichever account it is and whoever the sleeve belongs
-    to: an archived sleeve is not woken, whichever door asks. The
-    body's own leaving hook runs, so an archived body that stood in
-    Limbo goes off the grid, as it does when a sleeve is archived with
-    somebody still in it.
+    a login would: a player who has not respawned gets the respawn
+    choice, and one who has is woken in their living sleeve. (The
+    second was not spelled out to the owner.) Whichever account it is
+    and whoever the sleeve belongs to: an archived sleeve is not woken,
+    whichever door asks.
+
+    The body's own leaving hook runs. The room it stands in, Limbo, is
+    told the sleeve went vacant, as it was at the death. The hook then
+    takes the body off the grid, and it is put back where it stood:
+    every archived body is kept in Limbo.
+
+    A window that cannot be taken out is logged, and the account's
+    other windows are still tried.
     """
     from evennia.utils import logger
 
@@ -1396,7 +1407,17 @@ def _out_of_archived_sleeves(account: Any, connections: list) -> list:
         body = connection.puppet
         if body is None or not getattr(body, "is_archived", False):
             continue
-        account.unpuppet_object(connection)
+        stood = body.location
+        try:
+            account.unpuppet_object(connection)
+        except Exception:  # noqa: BLE001 — the other windows are still tried
+            logger.log_trace(
+                f"A connection of account #{account.id} could not be "
+                f"taken out of an archived sleeve (#{body.id}) after the "
+                f"restart (#4015).")
+            continue
+        if stood is not None and body.location is None:
+            body.location = stood
         taken_out.append(connection)
         logger.log_info(
             f"Account #{account.id} came back from the restart in an "
@@ -1451,8 +1472,8 @@ def place_connections_after_a_restart() -> tuple:
 
     **First**, a connection the restart has put back in an archived
     sleeve is taken out of it (`_out_of_archived_sleeves`, #4015), for
-    every account. It is then in no body, and is placed or left like
-    any other.
+    every account of the game's own kind. It is then in no body, and
+    is placed or left like any other.
 
     **Who is placed.** A connected account of the game's own kind that
     has no menu, has a connection in no body, and has no `ooc` command
@@ -1500,14 +1521,15 @@ def place_connections_after_a_restart() -> tuple:
     each connection back in the body it was in: the Server hands the
     Portal that record as it stops, and a waking or a leaving by itself
     tells the Portal nothing. After a Server that died under a Portal
-    that stayed up, the Portal's record is as old as the last reload: a
+    that stayed up, the Portal's record is as old as the last reload
+    (or as the last time the stock `option` command sent it): a
     connection can come back in no body though it was playing, or in a
     body it has left since. The first is placed here like any other.
     Of the second, one kind is put right: an archived sleeve
-    (`_out_of_archived_sleeves`, below).
+    (`_out_of_archived_sleeves`, above).
 
-    The rest is how stock Evennia restores connections after a stop it
-    does not design for, and is left as Evennia leaves it. Owner,
+    The rest is how stock Evennia restores connections after a Server
+    that died or was stopped alone, and is left as Evennia leaves it. Owner,
     2027-01-01 (#4015): "Is there a method to Evennia's path? We want
     to respect vanilla evennia, do we not?", and to "Shall I narrow
     #4015 to the dead-character case and close the other cases as

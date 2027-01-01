@@ -319,33 +319,43 @@ connection back in the body it was in: the Server hands the Portal that
 record as it stops, and a waking or a leaving by itself tells the Portal
 nothing. Evennia restores with no hook and no access check, on purpose: a
 reload is meant to be invisible. After a Server that died under a Portal
-that stayed up, the Portal's record is as old as the last reload. A
-connection can then come back in no body though it was playing: it is
-placed like any other. Or it can come back in a body it has left since.
+that stayed up, the Portal's record is as old as the last reload (or as
+the last time the stock `option` command sent it). A connection can then
+come back in no body though it was playing: it is placed like any other.
+Or it can come back in a body it has left since.
 
 **A connection put back in an archived sleeve is taken out of it**
 (#4015; `_out_of_archived_sleeves`, the first thing the step after a start
-does, for every account). A player's character dies: the game takes the
-player out of the body, archives it and opens the respawn menu, and none
-of that is told to the Portal. If the Server restarts on a record from
-before the death (the death finished in the moment after a reload's
-hand-over, or the Server died some time after it), the player was put
-back inside the archived body with no respawn menu and nothing on screen,
-until they reconnected. The refusal of archived sleeves (#3990) is not
+does, for every account of the game's own kind). A player's character
+dies: the game takes the player out of the body, archives it and opens
+the respawn menu, and none of that is told to the Portal. If the Server
+restarts on a record from before the death, the player was put back
+inside the archived body with no respawn menu and nothing on screen,
+until they reconnected. The record is that old when the Server died some
+time after the death, whether or not the player has respawned since; and
+for a beheading that finishes in the moment after a reload's hand-over (a
+beheading is completed by a delayed call, which a stopping Server does
+not pause; any other death is completed by its script, which is paused
+before the hand-over). The refusal of archived sleeves (#3990) is not
 asked by Evennia's restore. Owner, 2027-01-01, shown that case and what
 would change (after a restart, the game checks for a connection sitting
 in an archived body, takes it out, and opens the respawn menu as a login
 would), and asked "Shall I narrow #4015 to the dead-character case and
 close the other cases as Evennia's own behaviour?": "Yes." Taken out, the
-connection is in no body and is placed like any other: a player gets the
-respawn choice. Staff are taken out too and, as the step leaves staff
-where they are, get no menu; they are shown the out-of-character screen.
-That was not among the cases. The body's own leaving hook runs, so an
-archived body that stood in Limbo goes off the grid.
+connection is in no body and is placed as a login would place it: a
+player who has not respawned gets the respawn choice, and one who has is
+woken in their living sleeve. Staff are taken out too and, as the step
+leaves staff where they are, get no menu; they are shown the
+out-of-character screen. Neither the player who has respawned nor staff
+was spelled out to him. The body's own leaving hook runs: Limbo is told
+the sleeve went vacant, as it was at the death, and the body is put back
+where it stood, since every archived body is kept in Limbo. A window that
+cannot be taken out is logged and the account's other windows are still
+tried.
 
 **The rest is left as Evennia leaves it.** It is how stock Evennia
-restores connections after a stop it does not design for; the same
-ruling, and his "Is there a method to Evennia's path? We want to respect
+restores connections after a Server that died or was stopped alone; the
+same ruling, and his "Is there a method to Evennia's path? We want to respect
 vanilla evennia, do we not?" before it. A connection can come back in a
 living body it had left, and another window of the same account that came
 back in no body is then left as it is. A body keeps the ids of

@@ -7,9 +7,10 @@ tells the new Server which body each was in. If the Server restarts on a
 record from before the death, Evennia puts the connection back in the body
 that record names, with no hook and no access check. The player was then
 inside the archived body with no respawn menu and nothing on screen, until
-they reconnected. The record is that old when the death finishes in the
-moment after a reload's hand-over, or when the Server dies some time after
-the death.
+they reconnected. The record is that old when the Server dies some time
+after the death, and for a beheading that finishes in the moment after a
+reload's hand-over (a beheading is completed by a delayed call, which a
+stopping Server does not pause).
 
 Owner, 2027-01-01, first asked of this issue "Did you verify it existed?",
 "Is there a method to Evennia's path? We want to respect vanilla evennia,
@@ -21,9 +22,10 @@ to the dead-character case and close the other cases as Evennia's own
 behaviour?": "Yes."
 
 The rig is what duplicated it. Evennia's real Portal-side session handler
-runs beside its real Server-side one. Every message the Server's own code
-sends the Portal is delivered to the Portal handler the way
-server/portal/amp_server.py delivers it, and a new Server is given the
+runs beside its real Server-side one. What the Server's own code sends
+the Portal here is a login and the syncs (`SLOGIN`, `SSYNC`; a test
+checks it sends nothing else), and each is delivered to the Portal
+handler the way server/portal/amp_server.py delivers it. A new Server is given the
 Portal handler's own records, as `PSYNC` gives them, before the game's
 step after a start runs. The login is the game's own and is not in test
 mode, so the Portal is told of it. The death is the game's own last step
@@ -43,7 +45,8 @@ from evennia.utils.test_resources import EvenniaTest
 from commands import charcreate
 from typeclasses.characters import Character
 from world.insurance import void_policy
-from world.tests.test_a_menu_ends_once_the_sleeve_exists import CHOICE
+from world.tests.test_a_menu_ends_once_the_sleeve_exists import (
+    CHOICE, CONFIRM)
 
 SLEEVE = "Ottilie Brandt I"
 TAKEN_OUT = "was taken out of it (#4015)"
@@ -221,6 +224,8 @@ class WhatTheFixRestsOn(_Rig):
         # The game itself has taken the player out and opened the menu.
         self.assertIsNone(self.window().puppet)
         self.assertIsNotNone(self.player.ndb._evmenu)
+        # All the rig has had to deliver: a login and a sync.
+        self.assertEqual(set(self.wire), {amp.SLOGIN, amp.SSYNC})
 
     def test_control_a_reload_with_nobody_dead_changes_nothing(self):
         self.log_in()
@@ -247,10 +252,14 @@ class WhatTheFixRestsOn(_Rig):
 class APlayerPutBackInTheirDeadBody(_Rig):
 
     def after_a_death_the_restart_did_not_know_of(self):
-        """A death finishes in the moment after a reload's hand-over."""
+        """The Portal's record is from before the death. (The order a
+        beheading at a reload gives; a Server that dies some time after
+        the death is the test further down.)"""
         self.log_in()
         self.hand_over()
         self.dies()
+        self.limbo = self.sleeve.location
+        self.assertIsNotNone(self.limbo, "harness: the death left it nowhere")
         return self.a_new_server_comes_up()
 
     def test_they_are_taken_out_and_given_the_respawn_menu(self):
@@ -273,14 +282,40 @@ class APlayerPutBackInTheirDeadBody(_Rig):
         self.assertEqual(self.player.active_sleeves, [])
 
     def test_a_line_typed_afterwards_is_answered_by_the_menu(self):
+        """The first of the sleeves on offer is picked, and the menu
+        goes on to its confirmation."""
         self.after_a_death_the_restart_did_not_know_of()
-        before = len(self.sent.call_args_list)
+        self.assertEqual(self.times_shown(CONFIRM), 0)
         evennia.SESSION_HANDLER.data_in(self.window(), text=(("1",), {}))
-        answered = [str(c.kwargs.get("text")) for c
-                    in self.sent.call_args_list[before:]
-                    if c.kwargs.get("text") is not None]
-        self.assertTrue(answered, "harness: the line was answered by nothing")
-        self.assertIsNotNone(self.player.ndb._evmenu)
+        self.assertEqual(self.times_shown(CONFIRM), 1, self.shown())
+
+    def test_the_body_is_kept_where_the_archive_put_it(self):
+        """The leaving hook takes a body off the grid and tells its
+        room; an archived body is put back, in Limbo."""
+        self.after_a_death_the_restart_did_not_know_of()
+        self.assertEqual(self.sleeve.location, self.limbo)
+        self.assertEqual(self.room_told.call_count, 1)
+        self.assertEqual(self.room_told.call_args.args[0], self.limbo)
+        self.assertIn("goes still", self.room_told.call_args.args[1])
+
+    def test_one_who_has_respawned_since_is_woken_in_the_new_sleeve(self):
+        """The likeliest case of a Server that died some time after a
+        death: the player has long since picked a new sleeve."""
+        self.log_in()
+        self.hand_over()
+        self.a_new_server_comes_up()            # an earlier, ordinary reload
+        self.dies()
+        new = self.a_sleeve("Ottilie Brandt II", self.player)
+        self.player.ndb._evmenu.close_menu()
+        self.player.puppet_object(self.window(), new)
+        self.assertEqual(self.window().puppet, new,
+                         "harness: the respawn did not wake them")
+        self.assertEqual(self.the_portal_holds(), self.sleeve.id)
+        self.assertEqual(self.a_new_server_comes_up(), (0, 1))   # no hand-over
+        self.assertEqual(self.window().puppet, new)
+        self.assertIsNone(self.player.ndb._evmenu)
+        self.assertEqual(self.times_shown(CHOICE), 0)
+        self.assertEqual(self.sleeve.sessions.count(), 0)
 
     def test_the_same_after_a_server_that_died_some_time_after_the_death(self):
         self.log_in()
@@ -383,13 +418,37 @@ class WhatIsLeftAsEvenniaLeavesIt(_Rig):
         self.assertEqual(self.window().puppet, self.sleeve)
         self.assertEqual(self.shown(), [])
 
-    def test_a_body_keeps_the_ids_of_connections_no_longer_in_it(self):
-        self.log_in()
-        self.assertIsNone(self.the_portal_holds())
-        self.assertEqual(self.a_new_server_comes_up(), (0, 1))
-        # Woken again by the step after a start, and told it is shared.
-        self.assertEqual(self.window().puppet, self.sleeve)
-        self.assertEqual(self.times_shown("Sharing"), 1)
+
+class OneWindowFailing(_Rig):
+
+    def test_it_is_logged_and_the_accounts_other_window_is_still_tried(self):
+        self.log_in(sessid=80)
+        self.log_in(sessid=81)
+        self.hand_over()
+        self.dies()
+        real = Character.at_post_unpuppet
+        calls = []
+
+        def fails_the_first_time(body, *args, **kwargs):
+            calls.append(body)
+            if len(calls) == 1:
+                raise RuntimeError("it failed")
+            return real(body, *args, **kwargs)
+
+        with mock.patch.object(Character, "at_post_unpuppet",
+                               fails_the_first_time), \
+                mock.patch("evennia.utils.logger.log_trace") as logged:
+            placed = self.a_new_server_comes_up()
+        self.assertEqual(len(calls), 2)
+        lines = [call.args[0] for call in logged.call_args_list
+                 if call.args and "could not be taken out" in call.args[0]]
+        self.assertEqual(len(lines), 1, logged.call_args_list)
+        self.assertIn(f"#{self.player.id}", lines[0])
+        self.assertIn(f"#{self.sleeve.id}", lines[0])
+        out = [self.window(sid).puppet is None for sid in (80, 81)]
+        self.assertEqual(sorted(out), [False, True])
+        # One window still reads as in a body, so no menu is opened.
+        self.assertEqual(placed, (0, 0))
 
 
 class OneAccountFailing(_Rig):
