@@ -1563,11 +1563,14 @@ class Character(
         two lines about a sleeve being shared come from `puppet_object`
         and are not touched.
         """
-        if self.ndb.changing_hands:
+        if (self.ndb.changing_hands
+                and not self.attributes.get("decant_announce_pending")):
             # The sleeve's own account has taken it from another account
-            # that was in it (`Account.puppet_object`, #4011). It was
-            # awake and stays awake: the one who arrives is shown the
-            # room, and the room is told nothing.
+            # that was in it (`Account._take_back`, #4011). It was awake
+            # and stays awake: the one who arrives is shown the room,
+            # and the room is told nothing. Not when its decant is still
+            # owed (the other account's first waking failed part-way):
+            # then this is the whole waking, as below.
             self.msg((self.at_look(self.location), {"type": "look"}),
                      options=None)
             return

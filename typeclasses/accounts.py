@@ -146,8 +146,10 @@ def decanting(account):
 
 
 #: What an account reads when it is put out of a sleeve because the
-#: account the sleeve belongs to has woken in it (#4011). Read by staff
-#: only: nobody else can be in another account's sleeve.
+#: account the sleeve belongs to has woken in it (#4011). In practice
+#: that is staff: they pass every sleeve's lock, and a player is in a
+#: sleeve that is not on their own list only if staff moved it there
+#: under them.
 MSG_SLEEVE_TAKEN_BACK = ("|y{name} has been taken back by the account it "
                          "belongs to. You are out of character.|n")
 
@@ -482,10 +484,10 @@ class Account(DefaultAccount):
         the body is one of this account's own sleeves and another
         account is in it, that account's connections are put out of it,
         told why (`MSG_SLEEVE_TAKEN_BACK`), and this account is woken in
-        it. The body is not taken off the grid and put back, it keeps
-        its posture, and the room is told nothing: it was awake and
-        stays awake. A body that is not this account's own is refused
-        while another account is in it, as before.
+        it (`_take_back`). The body is not taken off the grid and put
+        back, it keeps its posture, and the room is told nothing: it was
+        awake and stays awake. A body that is not this account's own is
+        refused while another account is in it, as before.
 
         Owner, 2026-12-31, shown four cases with a recommendation for
         each. The second: a player logs in while staff are in their
@@ -495,7 +497,8 @@ class Account(DefaultAccount):
         (The other way was put too: the player waits and is woken when
         staff step out.) His answer to the four: "Your recommmendation
         is fine but situation 3 should never occur, no?" (Situation 3
-        was an account with two living sleeves, #4005.)
+        was an account with two living sleeves, #4005.) The line the
+        other account reads was not put to him.
 
         A waking in one of the account's own sleeves is also noted as
         the sleeve it played last (`db.sleeve_played_last`, #4005), which
@@ -516,48 +519,103 @@ class Account(DefaultAccount):
         with decanting(self):
             other = None
             if session is not None and obj is not None:
-                other = self._other_account_in_my_sleeve(obj)
+                other = self._other_account_on_my_sleeve(obj)
             if other is None:
                 super().puppet_object(session, obj)
             else:
-                # The sleeve changes hands where it stands (#4011). The
-                # body's own hooks read the mark and leave the room out
-                # of it: see `Character.at_post_unpuppet` and
-                # `at_post_puppet`.
-                obj.ndb.changing_hands = True
-                try:
-                    in_it = obj.sessions.all()
-                    other.msg(MSG_SLEEVE_TAKEN_BACK.format(name=obj.key),
-                              session=in_it)
-                    other.unpuppet_object(in_it)
-                    super().puppet_object(session, obj)
-                finally:
-                    obj.ndb.changing_hands = None
+                self._take_back(session, obj, other)
         if session is not None and self.get_puppet(session) == obj:
             self.db._last_puppet = obj
             if obj in self.characters:
                 self.db.sleeve_played_last = obj
 
-    def _other_account_in_my_sleeve(self, obj):
+    def _other_account_on_my_sleeve(self, obj):
         """
-        The other account that is in *obj*, when this account is to take
-        *obj* from it (#4011); None otherwise.
+        The other account whose name is on *obj*, when *obj* is this
+        account's to take from it (#4011); None otherwise.
 
-        That is when all of these hold: *obj* is on this account's own
-        list of sleeves; another account is in it; that account is
-        connected (a body left with a stale account on it is entered as
-        Evennia always entered it); and this account's waking would not
-        be refused for want of access. An archived sleeve is refused
-        before this is asked.
+        That is when *obj* is on this account's own list of sleeves,
+        another account's name is on it, and this account's waking
+        would not be refused for want of access. An archived sleeve is
+        refused before this is asked.
+
+        Whether anybody of that account is in the body is not asked
+        here (`_take_back` looks): its name stays on a body after an
+        unclean stop, and after a connection that dropped while the
+        Server was down, and Evennia's own note of whether that account
+        is connected (`is_connected`) says nothing of this body.
         """
         other = obj.account
-        if other is None or other == self or not other.is_connected:
+        if other is None or other == self:
             return None
         if obj not in self.characters:
             return None
         if not obj.access(self, "puppet"):
             return None
         return other
+
+    def _take_back(self, session, obj, other):
+        """
+        Wake *session* in *obj*, a sleeve of this account's own that
+        carries *other*'s name (#4011).
+
+        **Nobody of that account in it:** the name was left behind.
+        There is nobody to put out or to tell. The name is taken off and
+        the waking is an ordinary one. (Left on, Evennia refuses the
+        sleeve to its own account for as long as that account is
+        connected anywhere.)
+
+        **Connections of that account in it:** the sleeve changes hands
+        where it stands.
+
+        - A menu or an editor that is open on the body is closed. It
+          would take the first line its own account typed.
+        - Those connections are told why (`MSG_SLEEVE_TAKEN_BACK`), put
+          out, and shown the out-of-character screen.
+        - This account is woken in it. The body's own hooks read the
+          mark set here and leave the room out of it
+          (`Character.at_post_unpuppet`, `at_post_puppet`).
+
+        If that waking is refused or fails, nobody is in the body. It
+        then leaves as any body does that its last connection has left:
+        off the grid, standing, and the room is told it went vacant. The
+        other account is not put back.
+        """
+        in_it = list(obj.sessions.all())
+        if not in_it:
+            del obj.account
+            super().puppet_object(session, obj)
+            return
+        obj.ndb.changing_hands = True
+        try:
+            self._close_what_is_open_on(obj)
+            other.msg(MSG_SLEEVE_TAKEN_BACK.format(name=obj.key),
+                      session=in_it)
+            other.unpuppet_object(in_it)
+            for left in in_it:
+                other.msg(other.at_look(target=other.characters,
+                                        session=left), session=left)
+            super().puppet_object(session, obj)
+        finally:
+            obj.ndb.changing_hands = None
+            if not obj.sessions.count():
+                obj.at_post_unpuppet(other)
+
+    @staticmethod
+    def _close_what_is_open_on(obj):
+        """Close a menu and an editor that are open on *obj*: Evennia
+        keeps each on the object that opened it, with a command set
+        that takes every line typed there."""
+        for name, close in (("_evmenu", "close_menu"), ("_eveditor", "quit")):
+            thing = obj.nattributes.get(name)
+            if thing is None:
+                continue
+            try:
+                getattr(thing, close)()
+            except Exception:  # noqa: BLE001 — what it was doing is not ours to finish
+                logger.log_trace(
+                    f"Closing {name} on #{obj.id} at a hand-over failed "
+                    f"(#4011).")
 
     def at_look(self, target=None, session=None, **kwargs):
         """
