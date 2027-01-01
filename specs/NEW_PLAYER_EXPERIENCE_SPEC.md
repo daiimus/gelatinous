@@ -138,14 +138,16 @@ when it does not simply succeed:
   menu, and at a lone login, before the step on show is reached (#3986;
   see "A menu left open while the sleeve is made elsewhere"). The respawn
   pick and the steps that decant ask it again for themselves.
-  The three steps that decant (and only they) ask and build under the
-  account's decant lock (`one_decant_at_a_time`, #4002), which the
-  website's page holds for the whole of a submit: a submit cannot land
-  between one of those steps' question and its build, and of two decants
-  at the same moment the second waits and finds the first's sleeve. The
-  question asked of every line typed, at a lone login and at the respawn
-  pick is not under the lock: it can be answered "it has its sleeve"
-  while the website is still building that sleeve. 📋 UNBUILT (#4006;
+  The three steps that decant ask and build under the account's decant
+  lock (`one_decant_at_a_time`, #4002), which the website's page holds
+  for the whole of a submit: a submit cannot land between one of those
+  steps' question and its build, and of two decants at the same moment
+  the second waits and finds the first's sleeve. The question asked of
+  every line typed and at a lone login (`ended_because_the_sleeve_exists`)
+  and at the respawn pick (`_respawn_process_choice`) is asked under the
+  same lock, and the closing step (`already_decanted`) runs under it: a
+  body is on the account's list while the website is still building it,
+  and the menu waits for the page before it wakes anybody in it (#4006;
   `WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Edge cases, 4).
   What is checked (`_has_its_sleeve_already`): the account has a living
   sleeve, and either is owed no respawn (`Account.respawn_owed()`) or has
@@ -205,8 +207,9 @@ into.
 - If another account is in the chosen sleeve, the waking is refused with
   Evennia's line and the account is woken in none, as an account with one
   sleeve is. 📋 UNBUILT (#4011: the sleeve's own account takes it).
-- A login does not wait for a sleeve the website is still building.
-  📋 UNBUILT (#4006).
+- A login waits for a sleeve the website is still building
+  (`Account._wake_or_decant` runs under the account's decant lock,
+  #4006).
 
 **The end of a character menu** that finds the account has its sleeve
 already (`already_decanted`) wakes it in the newest living sleeve
@@ -382,26 +385,29 @@ which may find the menu's notes already cleared by the closing step. Any
 other error in the closing step is raised, as it is from any step.
 Nothing in the closing step is known to raise either.
 
-Not covered, both of them so before this rule at the respawn pick, at the
-steps that decant, and at a login, and now so at every line typed:
+Not covered:
 
 - **The website half-way through making the sleeve.** It runs on its own
   thread, and the sleeve is on the account before the page has finished
   with it (`create_character_from_template`; `form_valid` for a first
-  character). A line typed into the menu, or a lone login with the menu
-  attached, in that moment wakes the player in the sleeve early, and the
-  page then takes the sleeve off the grid with the player in it, until
-  they reconnect. It takes the player's own submit on the page and their
-  own line or login in the game inside the moment the page needs to
-  finish: about ten milliseconds on a test database, not measured on the
-  live one. When the page is making a template sleeve for a respawn, the
-  dead body's policy record is forfeited all the same: the page reads
-  which body died before it makes the sleeve
-  (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting). If the page's
-  build then fails, the sleeve the player was woken in is removed
-  (`_discard_unfinished_sleeve`) with the pointer already cleared, and
-  the account is left as in the half-archived note below: the
-  first-character form on the website until its next login in the game.
+  character). A line typed into the menu, the respawn pick, a login and
+  every waking now wait for the page (#4006: each runs under the account's
+  decant lock, which the page holds for the whole of a submit;
+  `WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Edge cases, 4). What is left:
+  - the wait has an end. A door whose wait ran out goes on without the
+    lock and can wake the player in the sleeve early, as before: the page
+    then takes the sleeve off the grid with the player in it, or removes
+    it if its build fails, with the pointer to the dead sleeve already
+    cleared;
+  - a page that fails after the body is made, and leaves it
+    (`form_valid` undoes nothing; a respawn card's steps after the build
+    are not undone either): the door that waited then wakes the player in
+    what was left. 📋 UNBUILT (#4014).
+
+  When the page is making a template sleeve for a respawn, the dead
+  body's policy record is forfeited all the same: the page reads which
+  body died before it makes the sleeve
+  (`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting).
 - **A sleeve that is dying** counts as living until its death completes.
   With one connection at the menu and another in the sleeve when it is
   killed, a line typed at the menu in that window wakes that connection

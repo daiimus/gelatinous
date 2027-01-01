@@ -24,6 +24,7 @@ several more options for customizing the Guest account system.
 
 import contextlib
 import threading
+import time
 
 from evennia.accounts.accounts import DefaultAccount, DefaultGuest
 from evennia.utils import logger
@@ -38,7 +39,19 @@ _DECANT_LOCKS: dict = {}
 #: waits the game is stopped for everybody. A decant takes a fraction of
 #: a second, so a wait this long means the holder is stuck; the waiter
 #: then goes on without the lock (`decanting`).
-DECANT_LOCK_WAIT = 5.0
+DECANT_LOCK_WAIT = 2.0
+
+#: After a wait for an account's lock has run out, how long nobody
+#: waits for that lock again, in seconds. A login or one line typed
+#: into a menu can ask for the lock several times over (`decanting`
+#: inside `decanting`, and one step after another); without this each
+#: asking would wait its own `DECANT_LOCK_WAIT` for a holder that is
+#: already known to be stuck.
+DECANT_LOCK_RETRY = 30.0
+
+#: When each account's lock may be waited for again, by account id: set
+#: when a wait runs out, cleared when the lock is next taken.
+_DECANT_STUCK_UNTIL: dict = {}
 
 
 def decant_lock(account) -> "threading.RLock":
@@ -74,7 +87,14 @@ def decanting(account):
     - by the menu's three steps that decant, around their question and
       their build (`one_decant_at_a_time` in commands/charcreate.py);
     - by `Character.create` beneath them all, where Evennia asks about
-      the free slot and builds.
+      the free slot and builds;
+    - by what wakes an account in a sleeve it finds on its list, so
+      that it does not act on one that a page is still building
+      (#4006): a login (`Account._wake_or_decant`), the menu's way out
+      for an account that has its sleeve already
+      (`ended_because_the_sleeve_exists`, `_respawn_process_choice`,
+      `already_decanted`), and every waking itself
+      (`Account.puppet_object`, which `ic` reaches too).
 
     The thread that holds it may take it again, so a door keeps it
     across the call beneath. One lock for each account: another
@@ -82,22 +102,40 @@ def decanting(account):
     included: the lock is found by the account's id.
 
     The wait has an end (`DECANT_LOCK_WAIT`). The game's own thread
-    waits here when the menu decants while a submit for the same account
-    is in progress on the website, and the game is stopped while it
-    does. A thread that has not been given the lock by then goes on
-    without it, as every decant did before there was a lock, and the
-    failure is logged. The block is given whether the lock is held.
+    waits here when a menu step, a line typed into an open menu, a
+    login or any waking meets a submit for the same account that is in
+    progress on the website, and the game is stopped for everybody
+    while it does. A thread that has not been given the lock by then
+    goes on without it, as every decant did before there was a lock,
+    and the failure is logged. The block is given whether the lock is
+    held.
 
-    Not under it: the menu's way out for an account that already has
-    its sleeve, and a login. Each can still act on a sleeve that the
-    website is in the middle of building (#4006).
+    Once a wait has run out, that account's lock is not waited for
+    again for `DECANT_LOCK_RETRY` seconds: it is taken if it is free
+    and passed by if it is not. One login, or one line typed, asks for
+    the lock several times, and each asking would otherwise wait its
+    own `DECANT_LOCK_WAIT` for a holder already known to be stuck. So
+    a stuck holder costs the game one wait, not one for every asking.
+    What a thread that went on without the lock then reads may be out
+    of date by the time it acts: that is the state of things before
+    there was a lock.
     """
     lock = decant_lock(account)
-    held = lock.acquire(timeout=DECANT_LOCK_WAIT)
-    if not held:
-        logger.log_err(
-            f"Decant lock of account #{account.id} was not let go within "
-            f"{DECANT_LOCK_WAIT} s; going on without it (#4002).")
+    stuck_until = _DECANT_STUCK_UNTIL.get(account.id)
+    if stuck_until is not None and time.monotonic() < stuck_until:
+        held = lock.acquire(blocking=False)
+    else:
+        held = lock.acquire(timeout=DECANT_LOCK_WAIT)
+        if not held:
+            _DECANT_STUCK_UNTIL[account.id] = (
+                time.monotonic() + DECANT_LOCK_RETRY)
+            logger.log_err(
+                f"Decant lock of account #{account.id} was not let go "
+                f"within {DECANT_LOCK_WAIT} s; going on without it, and "
+                f"not waiting for it again for {DECANT_LOCK_RETRY} s "
+                f"(#4002).")
+    if held:
+        _DECANT_STUCK_UNTIL.pop(account.id, None)
     try:
         yield held
     finally:
@@ -440,7 +478,12 @@ class Account(DefaultAccount):
             self.msg(f"You don't have permission to puppet '{obj.key}'.",
                      session=session)
             return
-        super().puppet_object(session, obj)
+        # Under the account's decant lock (#4006): the body may be one
+        # the website is still building. Every waking comes through
+        # here, stock `ic` included, which asks nothing of the doors
+        # above it.
+        with decanting(self):
+            super().puppet_object(session, obj)
         if session is not None and self.get_puppet(session) == obj:
             self.db._last_puppet = obj
             if obj in self.characters:
@@ -567,6 +610,28 @@ class Account(DefaultAccount):
             logger.log_trace(
                 f"connect-channel announcement failed for {self.key}")
 
+        # The rest reads the account's sleeves and acts at once on what
+        # it finds, so it waits for a decant that is in progress for this
+        # account at another door (#4006).
+        with decanting(self):
+            self._wake_or_decant(session)
+
+    def _wake_or_decant(self, session):
+        """
+        Put a connection that has just logged in where it belongs: at the
+        character menu, or in the account's sleeve.
+
+        `at_post_login` calls this under the account's decant lock
+        (`decanting`). The website builds a sleeve on a thread of its
+        own, and the body is on the account's list from the moment it is
+        made, while the page is still setting it up and has yet to take
+        it off the grid. A login that read the list then would wake the
+        player in that body; the page would go on to take it off the
+        grid under them, or remove it if its build failed (#4006). Under
+        the lock the login waits for the page; `decanting` says for how
+        long at most, and what a login that went on without the lock is
+        then acting on.
+        """
         # Split the account's sleeves on the tag index — one query, and the
         # archived list is reused below for the last_character restore.
         active_chars, archived_sleeves = self._sleeves_split()

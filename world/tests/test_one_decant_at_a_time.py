@@ -134,6 +134,10 @@ class TheWaitHasAnEnd(EvenniaTest):
         self.taken = threading.Event()
         self.let_go = threading.Event()
         self.holder = threading.Thread(target=self._hold)
+        # A wait that ran out is remembered for the account's id, and
+        # test accounts share ids from one test to the next.
+        accounts._DECANT_STUCK_UNTIL.clear()
+        self.addCleanup(accounts._DECANT_STUCK_UNTIL.clear)
 
     def _hold(self):
         with decanting(self.account2):
@@ -182,11 +186,80 @@ class TheWaitHasAnEnd(EvenniaTest):
                 self.assertTrue(got)
         self.assertEqual(logged.call_count, 0)
 
+    def test_once_a_wait_has_run_out_the_lock_is_not_waited_for_again(self):
+        """One login, or one line typed, asks for the lock several
+        times: inside one another, and one after another. A stuck holder
+        costs one wait, not one for each asking (#4006)."""
+        self.stuck_holder()
+        with mock.patch.object(accounts, "DECANT_LOCK_WAIT", 0.3), \
+                mock.patch.object(accounts.logger, "log_err") as logged:
+            with decanting(self.account2) as first:
+                started = time.monotonic()
+                with decanting(self.account2) as inside:
+                    pass
+                inside_took = time.monotonic() - started
+            started = time.monotonic()
+            with decanting(self.account2) as after:
+                pass
+            after_took = time.monotonic() - started
+        self.assertEqual((first, inside, after), (False, False, False))
+        self.assertLess(inside_took, 0.15)
+        self.assertLess(after_took, 0.15)
+        self.assertEqual(logged.call_count, 1)
+        # Nobody but the holder has the lock, and it still has it.
+        self.assertTrue(held(decant_lock(self.account2)))
+
+    def test_control_without_that_rule_each_asking_would_wait(self):
+        """With no time to wait out, the second asking waits its own
+        full wait: what the rule saves."""
+        self.stuck_holder()
+        with mock.patch.object(accounts, "DECANT_LOCK_WAIT", 0.3), \
+                mock.patch.object(accounts, "DECANT_LOCK_RETRY", 0), \
+                mock.patch.object(accounts.logger, "log_err") as logged:
+            with decanting(self.account2):
+                pass
+            started = time.monotonic()
+            with decanting(self.account2) as second:
+                pass
+            took = time.monotonic() - started
+        self.assertFalse(second)
+        self.assertGreaterEqual(took, 0.3)
+        self.assertEqual(logged.call_count, 2)
+
+    def test_the_lock_is_taken_again_as_soon_as_it_is_free(self):
+        """Not waited for is not the same as not used."""
+        self.stuck_holder()
+        with mock.patch.object(accounts, "DECANT_LOCK_WAIT", 0.2), \
+                mock.patch.object(accounts.logger, "log_err"):
+            with decanting(self.account2) as first:
+                pass
+            self.assertIn(self.account2.id, accounts._DECANT_STUCK_UNTIL)
+            self.let_go.set()
+            self.holder.join()
+            with decanting(self.account2) as second:
+                self.assertTrue(held(decant_lock(self.account2)))
+        self.assertEqual((first, second), (False, True))
+        # And the next holder is waited for again.
+        self.assertNotIn(self.account2.id, accounts._DECANT_STUCK_UNTIL)
+
+    def test_another_accounts_lock_is_still_waited_for(self):
+        self.stuck_holder()
+        with mock.patch.object(accounts, "DECANT_LOCK_WAIT", 0.2), \
+                mock.patch.object(accounts.logger, "log_err"):
+            with decanting(self.account2):
+                pass
+        self.assertNotIn(self.account.id, accounts._DECANT_STUCK_UNTIL)
+        with decanting(self.account) as got:
+            self.assertTrue(got)
+
     def test_the_longest_wait_is_seconds(self):
         """Long enough for any decant, short enough that a stuck holder
         is a pause and not an outage."""
-        self.assertGreaterEqual(accounts.DECANT_LOCK_WAIT, 2)
-        self.assertLessEqual(accounts.DECANT_LOCK_WAIT, 10)
+        self.assertGreaterEqual(accounts.DECANT_LOCK_WAIT, 1)
+        self.assertLessEqual(accounts.DECANT_LOCK_WAIT, 5)
+        # Not waited for again for a good deal longer than one wait.
+        self.assertGreaterEqual(accounts.DECANT_LOCK_RETRY,
+                                5 * accounts.DECANT_LOCK_WAIT)
 
 
 def evennias_create(stand_in):
