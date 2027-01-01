@@ -267,29 +267,48 @@ included. Stock Evennia then refuses that sleeve to its own account ("NAME
 is already puppeted by another Account."), which left a player who logged
 in connected and out of character, with no menu.
 
-When an account wakes in a sleeve of its own and another account's
-connections are in it, those connections are put out of the body and the
+When an account wakes in a sleeve of its own and connections of another
+account are in it, those connections are put out of the body and the
 sleeve's own account is woken in it (`Account._take_back`). It is done
 under every door that wakes a body (`Account.puppet_object`): a login, the
 end of the character menu, and staff's `ic` for a sleeve of their own.
 
-- **The room** is told nothing. The body was awake and stays awake: it is
-  not taken off the grid and put back, and it keeps its posture
-  (`Character.at_post_unpuppet` and `at_post_puppet` read a mark the
-  hand-over sets on the body for its length).
-- **The one who arrives** is shown the room, once, and wakes wherever the
-  other account left the body. If the sleeve's decant is still owed (the
-  other account's first waking failed part-way) they get the whole first
-  waking instead, and the room the decant scene.
-- **The other account** reads "NAME has been taken back by the account it
-  belongs to. You are out of character." (`MSG_SLEEVE_TAKEN_BACK`) and is
-  then shown the out-of-character screen. In practice that is staff. Not
-  put to the owner.
+- **The room** is told nothing, when the body stands in one. The body was
+  awake and stays awake: it is not taken off the grid and put back, and
+  it keeps its posture (`Character.at_post_unpuppet` and `at_post_puppet`
+  read a mark the hand-over sets on the body for its length).
+- **The connection that arrives** is shown the room, once, and wakes
+  wherever the body was left. A connection of the same account that was
+  already in the body is not shown the room again. If the sleeve's decant
+  is still owed (the other account's first waking failed part-way) the
+  whole first waking is given instead, and the room the decant scene.
+- **Each connection that is put out** reads "NAME has been taken back by
+  the account it belongs to. You are out of character."
+  (`MSG_SLEEVE_TAKEN_BACK`) and is then shown its account's
+  out-of-character screen. In practice that is staff. Not put to the
+  owner.
 - **A menu, an editor or a pager open on the body** (`describe`, `bug`, a
   long `help`) is closed first: Evennia keeps it on the body, where it
   would take lines the sleeve's own account typed. Not found: an editor
   opened as persistent (stock `@desc/edit`), after a reload; Evennia then
   keeps it as stored attributes and rebuilds it at the next line.
+
+**Who is put out** is every connection that is in the body and belongs to
+another account, whosever name the body carries. Ordinarily that is one
+account, the one named on the body. After a Server that died, Evennia
+puts every connection back in the body the Portal last knew it in, with
+no check, and writes each one's account on the body in turn: two accounts
+can then be in one body under the name of the one that came back last,
+which may be the sleeve's own. A connection is in the sleeve when the
+sleeve is the body it has; the body's own list of connections is a list
+of ids that after such a stop still names connections that came back in
+no body or went on into another one, and those ids are taken off it.
+
+**A body that is off the grid** with another account's connection in it
+(Evennia can put one back there after a Server that stopped alone, #4015)
+is not handed over quietly: the connection is put out and told, and the
+body then arrives as any sleeve does that is woken, and the room is told
+it stirs.
 
 Owner, 2026-12-31, asked whether to build a small menu that wakes a player
 who is out of character: "I don't think a new menu makes sense. The game
@@ -303,30 +322,35 @@ way was put too: the player waits and is woken when staff step out.) His
 answer to the four: "Your recommmendation is fine but situation 3 should
 never occur, no?" (Situation 3 was an account with two living sleeves.)
 
-**Another account's name left on the sleeve, with nobody of that account
-in it** (a Server that died; a connection that dropped while the Server
-was down): the name is taken off and the waking is an ordinary one. Nobody
-is told, and nobody is put out of anything. Left on, Evennia refuses the
-sleeve to its own account for as long as that other account is connected
-anywhere. Who is in the body is asked of each connection (it is in the
-sleeve when the sleeve is the body it has), because after a Server that
-died the body's own list still names connections that came back in no
-body or went on into another one; those are taken off the list.
+**Another account's name left on the sleeve, with nobody of another
+account in it** (a Server that died; a connection that dropped while the
+Server was down): the name is taken off and the waking is an ordinary
+one. Nobody is told, and nobody is put out of anything. Left on, Evennia
+refuses the sleeve to its own account for as long as that other account
+is connected anywhere. A menu, an editor or a pager left open on such a
+body is closed when nobody at all is in it. (The body may have stood in
+its room all that time with nobody in it; the room is told it stirs.)
 
 **If the waking is then refused or fails** (Evennia's limit of one body at
 a time for an account below Developer; an error), nobody is in the body.
 It leaves as any body does that its last connection has left: off the
-grid, standing, and the room is told it went vacant. The other account is
-not put back.
+grid, standing, and the room is told it went vacant. Those put out are not
+put back.
 
 Unchanged: an account is refused a body that is not its own while another
 account is in it; an archived sleeve is refused whoever is in it; nobody is
 put out of a sleeve whose lock refuses its own account.
 
-Not covered: when the other account was the first ever to wake in the
-sleeve (a sleeve made on the website, stepped into by staff before its own
-account), it has read the decant scene and the policy card, and the
-sleeve's own account is not shown them again.
+Not covered:
+
+- When the other account was the first ever to wake in the sleeve (a
+  sleeve made on the website, stepped into by staff before its own
+  account), it has read the decant scene and the policy card, and the
+  sleeve's own account is not shown them again.
+- A menu, an editor or a pager that staff opened on a player's sleeve and
+  left by closing their window, with no stop of the Server: Evennia then
+  takes the name off the body and keeps the menu on it, nothing here is
+  reached, and the player's first line goes to that menu (#4020).
 
 ### Several living sleeves (#4005)
 

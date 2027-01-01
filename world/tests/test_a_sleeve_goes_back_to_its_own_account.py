@@ -16,19 +16,23 @@ body, with the staff member put out of it and told why. His answer to the
 four: "Your recommmendation is fine but situation 3 should never occur,
 no?"
 
-`Account.puppet_object` now puts the other account's connections out of a
-sleeve that is the waking account's own, tells them why, and wakes its
-own account in it. The body's hooks read a mark the hand-over sets, so
-that to the room nothing happens: the body stays on the grid where it
-stands, keeps its posture, and the room is told neither that it went
-vacant nor that it stirs.
+`Account.puppet_object` now puts every connection of another account out
+of a sleeve that is the waking account's own, tells each why, and wakes
+its own account in it. The hooks of a body that stands in a room read a
+mark the hand-over sets, so that to the room nothing happens: the body
+stays on the grid where it stands, keeps its posture, and the room is
+told neither that it went vacant nor that it stirs.
 
 Connections are made the way the Portal makes them, the login is the
-game's own, and `puppet_object` is the real one, except in the three
-tests that need a waking to fail or be refused after the other account
-has been put out: those stand in for the step that fails. `EvenniaTest`
-stands a Mock in for the session handler's `data_out`, which is where
-what each connection is sent can be read.
+game's own, and `puppet_object` is the real one, except in the tests
+that need a step to fail or a waking to be refused after the other
+account has been put out: those stand in for the step that fails.
+`EvenniaTest` stands a Mock in for the session handler's `data_out`,
+which is where what each connection is sent can be read.
+
+A connection that a Server which died has put back in a body is staged
+as `ServerSession.at_sync` does it: onto the body's list and into the
+body, with no hook and no check (`put_back_in`).
 """
 from unittest import mock
 
@@ -36,8 +40,8 @@ import evennia
 from evennia import create_object
 from evennia.accounts.accounts import DefaultAccount
 from evennia.server.serversession import ServerSession
-from evennia.utils import evmore
-from evennia.utils.eveditor import EvEditor
+from evennia.utils import create, evmore
+from evennia.utils.eveditor import EvEditor, EvEditorCmdSet
 from evennia.utils.evmenu import EvMenu, EvMenuCmdSet
 from evennia.utils.test_resources import EvenniaTest
 
@@ -120,6 +124,30 @@ class _Staged(EvenniaTest):
         self.room_told.reset_mock()
         return body
 
+    def put_back_in(self, session, body=None, named=None):
+        """What `ServerSession.at_sync` does for a connection the Portal
+        last knew in *body*: no hook, no check. The body's name becomes
+        that connection's account, unless *named* says a later one
+        overwrote it."""
+        body = body or self.sleeve
+        body.sessions.add(session)
+        body.account = named or session.account
+        session.puid = body.id
+        session.puppet = body
+
+    def a_menu_on(self, body, session):
+        def step(caller, raw_string, **kwargs):
+            return "A prompt.", [{"key": "_default", "goto": "step"}]
+
+        EvMenu(body, {"step": step}, startnode="step", session=session,
+               cmd_on_exit=None)
+        self.assertTrue(body.cmdset.has(EvMenuCmdSet),
+                        "harness: the menu is not on the body")
+
+    def shown_the_room(self, session):
+        return [text for text in self.texts_sent(session)
+                if self.room1.key in text]
+
     def texts_sent(self, session):
         return [str(call.kwargs.get("text")) for call
                 in self.sent.call_args_list
@@ -159,9 +187,8 @@ class ThePlayerLogsInWhileStaffAreInTheirSleeve(_Staged):
     def test_the_player_is_shown_the_room_once(self):
         self.staff_step_in()
         window = self.log_in()
-        shown = [text for text in self.texts_sent(window)
-                 if self.room1.key in text]
-        self.assertEqual(len(shown), 1, self.texts_sent(window))
+        self.assertEqual(len(self.shown_the_room(window)), 1,
+                         self.texts_sent(window))
 
     def test_the_player_is_not_told_the_sleeve_is_shared(self):
         """Evennia says that of a body its own account is already in."""
@@ -259,13 +286,7 @@ class ThePlayerLogsInWhileStaffAreInTheirSleeve(_Staged):
         """Evennia keeps a menu on the body it was opened on, with a
         command set that takes every line typed there."""
         self.staff_step_in()
-
-        def step(caller, raw_string, **kwargs):
-            return "A prompt.", [{"key": "_default", "goto": "step"}]
-
-        EvMenu(self.sleeve, {"step": step}, startnode="step",
-               session=self.session, cmd_on_exit=None)
-        self.assertTrue(self.sleeve.cmdset.has(EvMenuCmdSet))
+        self.a_menu_on(self.sleeve, self.session)
         self.log_in()
         self.assertIsNone(self.sleeve.ndb._evmenu)
         self.assertFalse(self.sleeve.cmdset.has(EvMenuCmdSet))
@@ -277,8 +298,10 @@ class ThePlayerLogsInWhileStaffAreInTheirSleeve(_Staged):
                  quitfunc=lambda caller: None, key="a note",
                  persistent=False)
         self.assertIsNotNone(self.sleeve.ndb._eveditor)
+        self.assertTrue(self.sleeve.cmdset.has(EvEditorCmdSet))
         self.log_in()
         self.assertIsNone(self.sleeve.ndb._eveditor)
+        self.assertFalse(self.sleeve.cmdset.has(EvEditorCmdSet))
 
     def test_a_pager_the_other_account_had_open_on_the_body_is_closed(self):
         """Its own commands include `n` and `e`."""
@@ -286,8 +309,10 @@ class ThePlayerLogsInWhileStaffAreInTheirSleeve(_Staged):
         evmore.msg(self.sleeve, "a line\n" * 200, session=self.session,
                    always_page=True)
         self.assertIsNotNone(self.sleeve.ndb._more)
+        self.assertTrue(self.sleeve.cmdset.has(evmore.CmdSetMore))
         self.log_in()
         self.assertIsNone(self.sleeve.ndb._more)
+        self.assertFalse(self.sleeve.cmdset.has(evmore.CmdSetMore))
 
     def test_a_failure_in_showing_the_other_account_its_screen_undoes_nothing(self):
         self.staff_step_in()
@@ -300,6 +325,44 @@ class ThePlayerLogsInWhileStaffAreInTheirSleeve(_Staged):
         said = [call.args[0] for call in logged.call_args_list if call.args]
         self.assertEqual(len(said), 1, logged.call_args_list)
         self.assertIn("out-of-character screen", said[0])
+
+    def test_a_failure_in_the_leaving_does_not_hide_what_failed_the_waking(self):
+        """The waking fails, nobody is in the body, and the leaving that
+        the mark held back fails too. What is raised is the waking's own
+        failure, and the other account is still shown its screen."""
+        self.staff_step_in()
+        real = Character.at_post_unpuppet
+
+        def leaving(body, account=None, session=None, **kwargs):
+            if body.ndb.changing_hands:
+                return real(body, account, session=session, **kwargs)
+            raise ValueError("the leaving")
+
+        with mock.patch.object(Character, "at_pre_puppet",
+                               side_effect=RuntimeError("the waking")), \
+                mock.patch.object(Character, "at_post_unpuppet", leaving), \
+                mock.patch("evennia.utils.logger.log_trace") as logged:
+            with self.assertRaises(RuntimeError):
+                self.log_in()
+        said = [call.args[0] for call in logged.call_args_list if call.args]
+        self.assertEqual(len([line for line in said
+                              if "taken off the grid" in line]), 1, said)
+        self.assertTrue(self.read(self.session, "more commands"),
+                        self.texts_sent(self.session))
+
+    def test_a_connection_that_could_not_be_put_out_is_not_shown_the_screen(self):
+        """It is still in the body, and the screen says it is out of
+        character."""
+        self.staff_step_in()
+        with mock.patch.object(self.staff, "unpuppet_object",
+                               side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self.log_in()
+        self.assertEqual(self.session.puppet, self.sleeve)
+        self.assertIsNone(self.sleeve.ndb.changing_hands)
+        self.assertFalse(self.read(self.session, "more commands"),
+                         self.texts_sent(self.session))
+        self.assertEqual(self.room_lines(), [])
 
     def test_the_players_next_logout_stows_the_body_as_usual(self):
         self.staff_step_in()
@@ -454,43 +517,56 @@ class AnotherAccountsNameLeftOnTheSleeve(_Staged):
 
     STATES = ("their_connection_has_gone", "the_server_died_with_them_in_it")
 
-    def each_state(self):
-        """Run the rest of the test once for each way there. The second
-        pass starts from a fresh sleeve."""
-        for number, state in enumerate(self.STATES):
-            with self.subTest(state=state):
-                if number:
-                    for session in list(self.player.sessions.all()):
-                        self.player.unpuppet_object(session)
-                        del evennia.SESSION_HANDLER[session.sessid]
-                    self.player.characters.remove(self.sleeve)
-                    self.sleeve = self.a_sleeve("Ilse Varga I")
-                getattr(self, state)()
-                yield 80 + number
+    def stage(self, number, state):
+        """Stage *state*; after the first, on a fresh sleeve. Returns
+        the id the player's connection is to have."""
+        if number:
+            for session in list(self.player.sessions.all()):
+                self.player.unpuppet_object(session)
+                del evennia.SESSION_HANDLER[session.sessid]
+            self.player.characters.remove(self.sleeve)
+            self.sleeve = self.a_sleeve("Ilse Varga I")
+        getattr(self, state)()
+        return 80 + number
 
     def test_the_player_wakes_in_it(self):
-        for sessid in self.each_state():
-            window = self.log_in(sessid=sessid)
-            self.assertEqual(window.puppet, self.sleeve)
-            self.assertEqual(self.sleeve.account, self.player)
-            self.assertEqual(list(self.sleeve.sessions.all()), [window])
-            self.assertFalse(self.read(window, STOCK_REFUSAL),
-                             self.texts_sent(window))
+        for number, state in enumerate(self.STATES):
+            with self.subTest(state=state):
+                window = self.log_in(sessid=self.stage(number, state))
+                self.assertEqual(window.puppet, self.sleeve)
+                self.assertEqual(self.sleeve.account, self.player)
+                self.assertEqual(list(self.sleeve.sessions.all()), [window])
+                self.assertFalse(self.read(window, STOCK_REFUSAL),
+                                 self.texts_sent(window))
 
     def test_nobody_is_told_they_were_put_out(self):
         """An empty list of connections means "every connection" to
         Evennia's `msg`, and a connection that is only named on the
         body's list is not in it: staff would read it either way."""
-        for sessid in self.each_state():
-            self.log_in(sessid=sessid)
-            self.assertEqual(self.texts_sent(self.session), [])
+        for number, state in enumerate(self.STATES):
+            with self.subTest(state=state):
+                self.log_in(sessid=self.stage(number, state))
+                self.assertEqual(self.texts_sent(self.session), [])
 
     def test_it_is_an_ordinary_waking(self):
-        for sessid in self.each_state():
-            self.log_in(sessid=sessid)
-            self.assertEqual(len(self.room_lines()), 1)
-            self.assertIn("stirs", self.room_lines()[0])
-            self.assertIsNone(self.sleeve.ndb.changing_hands)
+        for number, state in enumerate(self.STATES):
+            with self.subTest(state=state):
+                self.log_in(sessid=self.stage(number, state))
+                self.assertEqual(len(self.room_lines()), 1)
+                self.assertIn("stirs", self.room_lines()[0])
+                self.assertIsNone(self.sleeve.ndb.changing_hands)
+
+    def test_a_menu_left_open_on_the_body_is_closed(self):
+        """Staff opened it, and their connection is no longer in the
+        body: the player's first line would go to it."""
+        self.staff_step_in()
+        self.a_menu_on(self.sleeve, self.session)
+        self.session.puppet = None
+        self.session.puid = None
+        self._as_left()
+        self.log_in()
+        self.assertIsNone(self.sleeve.ndb._evmenu)
+        self.assertFalse(self.sleeve.cmdset.has(EvMenuCmdSet))
 
     def test_staff_who_have_gone_on_into_another_body_are_left_in_it(self):
         """After the Server died, staff step into a body of their own.
@@ -521,9 +597,13 @@ class AnotherAccountsNameLeftOnTheSleeve(_Staged):
         it."""
         first = self.log_in()
         self.assertEqual(first.puppet, self.sleeve)
+        self.a_menu_on(self.sleeve, first)
         self.sleeve.account = self.staff
         self.sent.reset_mock()
         second = self.log_in(sessid=83)
+        # What the player's own window has open is the player's.
+        self.assertIsNotNone(self.sleeve.ndb._evmenu)
+        self.sleeve.ndb._evmenu.close_menu()
         self.assertEqual([first.puppet, second.puppet],
                          [self.sleeve, self.sleeve])
         # Both are on the body's own list: it is what the body sends to.
@@ -547,6 +627,135 @@ class AnotherAccountsNameLeftOnTheSleeve(_Staged):
         self.player.puppet_object(window, somebody)
         self.assertEqual(somebody.account, self.staff)
         self.assertNotEqual(window.puppet, somebody)
+        self.assertTrue(self.read(window, STOCK_REFUSAL),
+                        self.texts_sent(window))
+
+
+class SeveralAccountsPutBackInOneBody(_Staged):
+    """After a Server that died, Evennia puts every connection back in
+    the body the Portal last knew it in, and writes the name of each on
+    the body in turn: several accounts can be in one body, under the
+    name of whichever came back last."""
+
+    def a_third_account(self):
+        third = create.create_account(
+            "ThirdStaff", email="third@example.test", password="x8!kPq2#vLm",
+            typeclass=type(self.staff))
+        third.permissions.add("Developer")
+        self.addCleanup(third.delete)
+        window = self.connect(third, 90)
+        with mock.patch.object(third, "at_post_login"):
+            evennia.SESSION_HANDLER.login(window, third, testmode=True)
+        self.addCleanup(self._gone, window)
+        return third, window
+
+    def _gone(self, window):
+        if window.puppet is not None and window.puppet.pk:
+            window.account.unpuppet_object(window)
+        if window.sessid in evennia.SESSION_HANDLER:
+            del evennia.SESSION_HANDLER[window.sessid]
+
+    def test_a_connection_of_an_account_whose_name_is_not_on_it_is_put_out_too(self):
+        """Two staff accounts in the player's sleeve, under the name of
+        one of them."""
+        third, thirds_window = self.a_third_account()
+        self.staff_step_in()
+        self.put_back_in(thirds_window, named=self.staff)
+        self.assertEqual(self.sleeve.account, self.staff)
+        self.assertEqual(len(self.sleeve.sessions.all()), 2)
+        self.sent.reset_mock()
+        self.room_told.reset_mock()
+
+        window = self.log_in()
+
+        self.assertEqual(window.puppet, self.sleeve)
+        self.assertEqual([self.session.puppet, thirds_window.puppet],
+                         [None, None])
+        self.assertTrue(self.read(self.session, TAKEN_BACK))
+        self.assertTrue(self.read(thirds_window, TAKEN_BACK),
+                        self.texts_sent(thirds_window))
+        self.assertEqual(list(self.sleeve.sessions.all()), [window])
+        self.assertEqual(self.sleeve.account, self.player)
+        self.assertEqual(self.room_lines(), [])
+        # Each is shown its own account's screen.
+        self.assertTrue(self.read(thirds_window, "more commands"),
+                        self.texts_sent(thirds_window))
+
+    def test_staff_in_it_under_the_players_own_name_are_put_out(self):
+        """The player's window came back last, so the name on the body
+        is the player's own; staff are in it all the same."""
+        first = self.log_in()
+        self.put_back_in(self.session, named=self.player)
+        self.assertEqual(self.sleeve.account, self.player)
+        self.sent.reset_mock()
+        self.room_told.reset_mock()
+
+        second = self.log_in(sessid=84)
+
+        self.assertIsNone(self.session.puppet)
+        self.assertTrue(self.read(self.session, TAKEN_BACK),
+                        self.texts_sent(self.session))
+        self.assertEqual([first.puppet, second.puppet],
+                         [self.sleeve, self.sleeve])
+        listed = list(self.sleeve.sessions.all())
+        self.assertEqual(len(listed), 2)
+        self.assertTrue(any(s is first for s in listed))
+        self.assertTrue(any(s is second for s in listed))
+        self.assertEqual(self.room_lines(), [])
+
+    def test_staff_in_it_with_the_player_under_staffs_name(self):
+        """Staff came back last. The name has to become the player's
+        again, or Evennia refuses the player's second window; and the
+        window the player already has in the body is not shown the room
+        again."""
+        first = self.log_in()
+        self.put_back_in(self.session)
+        self.assertEqual(self.sleeve.account, self.staff)
+        self.sent.reset_mock()
+        self.room_told.reset_mock()
+
+        second = self.log_in(sessid=85)
+
+        self.assertEqual(second.puppet, self.sleeve, self.texts_sent(second))
+        self.assertEqual(first.puppet, self.sleeve)
+        self.assertIsNone(self.session.puppet)
+        self.assertEqual(self.sleeve.account, self.player)
+        self.assertFalse(self.read(second, STOCK_REFUSAL))
+        self.assertEqual(len(self.shown_the_room(second)), 1,
+                         self.texts_sent(second))
+        self.assertEqual(self.shown_the_room(first), [],
+                         self.texts_sent(first))
+        self.assertFalse(self.read(first, "taken back"))
+        self.assertEqual(self.room_lines(), [])
+
+    def test_a_body_that_is_off_the_grid_arrives_as_any_sleeve_does(self):
+        """A Server that stopped alone took the body off the grid; the
+        Portal kept staff's connection and it is put back in the body,
+        which is in no room. The hand-over is not a quiet one: the body
+        arrives, and the room is told."""
+        self.assertIsNone(self.sleeve.location)
+        self.put_back_in(self.session)
+        self.sent.reset_mock()
+        self.room_told.reset_mock()
+
+        window = self.log_in()
+
+        self.assertEqual(window.puppet, self.sleeve)
+        self.assertIsNone(self.session.puppet)
+        self.assertTrue(self.read(self.session, TAKEN_BACK))
+        self.assertEqual(self.sleeve.location, self.room1)
+        self.assertEqual(len(self.room_lines()), 1, self.room_lines())
+        self.assertIn("stirs", self.room_lines()[0])
+        self.assertIsNone(self.sleeve.ndb.changing_hands)
+
+    def test_control_put_back_in_is_what_evennia_refuses(self):
+        """Without the take-back this state refuses the player: stock
+        Evennia's own waking, asked directly."""
+        self.put_back_in(self.session)
+        with mock.patch.object(self.player, "at_post_login"):
+            window = self.log_in()
+        DefaultAccount.puppet_object(self.player, window, self.sleeve)
+        self.assertIsNone(window.puppet)
         self.assertTrue(self.read(window, STOCK_REFUSAL),
                         self.texts_sent(window))
 
