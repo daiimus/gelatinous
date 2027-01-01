@@ -74,7 +74,12 @@ def decanting(account):
     - by the menu's three steps that decant, around their question and
       their build (`one_decant_at_a_time` in commands/charcreate.py);
     - by `Character.create` beneath them all, where Evennia asks about
-      the free slot and builds.
+      the free slot and builds;
+    - by what wakes an account in a sleeve it finds on its list, so
+      that it does not act on one that a page is still building
+      (#4006): a login (`Account._wake_or_decant`), and the menu's way
+      out for an account that has its sleeve already
+      (`ended_because_the_sleeve_exists`, `already_decanted`).
 
     The thread that holds it may take it again, so a door keeps it
     across the call beneath. One lock for each account: another
@@ -82,15 +87,12 @@ def decanting(account):
     included: the lock is found by the account's id.
 
     The wait has an end (`DECANT_LOCK_WAIT`). The game's own thread
-    waits here when the menu decants while a submit for the same account
-    is in progress on the website, and the game is stopped while it
-    does. A thread that has not been given the lock by then goes on
-    without it, as every decant did before there was a lock, and the
-    failure is logged. The block is given whether the lock is held.
-
-    Not under it: the menu's way out for an account that already has
-    its sleeve, and a login. Each can still act on a sleeve that the
-    website is in the middle of building (#4006).
+    waits here when a menu step, a line typed into an open menu or a
+    login meets a submit for the same account that is in progress on
+    the website, and the game is stopped while it does. A thread that
+    has not been given the lock by then goes on without it, as every
+    decant did before there was a lock, and the failure is logged. The
+    block is given whether the lock is held.
     """
     lock = decant_lock(account)
     held = lock.acquire(timeout=DECANT_LOCK_WAIT)
@@ -567,6 +569,27 @@ class Account(DefaultAccount):
             logger.log_trace(
                 f"connect-channel announcement failed for {self.key}")
 
+        # The rest reads the account's sleeves and acts at once on what
+        # it finds, so it waits for a decant that is in progress for this
+        # account at another door (#4006).
+        with decanting(self):
+            self._wake_or_decant(session)
+
+    def _wake_or_decant(self, session):
+        """
+        Put a connection that has just logged in where it belongs: at the
+        character menu, or in the account's sleeve.
+
+        `at_post_login` calls this under the account's decant lock
+        (`decanting`). The website builds a sleeve on a thread of its
+        own, and the body is on the account's list from the moment it is
+        made, while the page is still setting it up and has yet to take
+        it off the grid. A login that read the list then would wake the
+        player in that body; the page would go on to take it off the
+        grid under them, or remove it if its build failed (#4006). Under
+        the lock the login waits for the page, for as long as
+        `DECANT_LOCK_WAIT` at most.
+        """
         # Split the account's sleeves on the tag index — one query, and the
         # archived list is reused below for the last_character restore.
         active_chars, archived_sleeves = self._sleeves_split()

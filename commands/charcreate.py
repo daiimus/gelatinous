@@ -815,9 +815,11 @@ def one_decant_at_a_time(step: Callable) -> Callable:
     that arrives during the step waits for the step. See `decanting` in
     typeclasses/accounts.py, which also says how long the wait may be.
 
-    Only these steps: the menu's other questions of the same kind
-    (`ended_because_the_sleeve_exists`, `_respawn_process_choice`) are
-    asked outside the lock (#4006).
+    The menu's way out for an account that has its sleeve already is
+    under the lock too (#4006): `already_decanted` is one of these
+    steps, and `ended_because_the_sleeve_exists` asks and acts under it.
+    The respawn pick (`_respawn_process_choice`) asks outside it and
+    acts through `already_decanted`, which waits.
 
     The step keeps its name, which is how the menu finds it.
     """
@@ -979,10 +981,16 @@ def _wake_in(caller: Any, char: Any) -> None:
                     caller.msg(MSG_RECONNECT_TO_WAKE, session=session)
 
 
+@one_decant_at_a_time
 def already_decanted(caller, raw_string, **kwargs):
     """
     End the menu for an account that already has its living sleeve, and
     wake them in it.
+
+    Under the account's decant lock (#4006): the sleeve may have been
+    found on the account's list while the website was still building
+    it. This step waits for the page to finish, and then reads the
+    account's sleeves for itself.
 
     Owner, 2026-11-29 (#3932), asked about a player who finishes a respawn
     on the website and then picks a sleeve in the telnet menu that is
@@ -1068,11 +1076,19 @@ def ended_because_the_sleeve_exists(menu: Any, arriving: Any = None) -> bool:
     """
     if not isinstance(menu, CharCreateEvMenu):
         return False
-    if not _has_its_sleeve_already(menu.caller):
-        return False
-    if arriving is not None:
-        menu._session = arriving
-    menu.goto("already_decanted", "")
+    # Asked and acted on under the account's decant lock (#4006). A body
+    # is on the account's list from the moment the website has made it,
+    # while the page is still building it: asked then, the answer was
+    # "it has its sleeve" and the player was woken in a body the page
+    # went on to take off the grid, or to remove when its build failed.
+    # Under the lock the question waits for the page, and is answered
+    # about what the page left.
+    with decanting(menu.caller):
+        if not _has_its_sleeve_already(menu.caller):
+            return False
+        if arriving is not None:
+            menu._session = arriving
+        menu.goto("already_decanted", "")
     # EvMenu reports some faults in a step and carries on with the menu
     # still open. Then it was not ended, and the caller goes on as it
     # would have without this: the login puppets, the line is passed on.

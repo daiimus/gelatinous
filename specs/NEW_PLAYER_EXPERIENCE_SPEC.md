@@ -138,14 +138,16 @@ when it does not simply succeed:
   menu, and at a lone login, before the step on show is reached (#3986;
   see "A menu left open while the sleeve is made elsewhere"). The respawn
   pick and the steps that decant ask it again for themselves.
-  The three steps that decant (and only they) ask and build under the
-  account's decant lock (`one_decant_at_a_time`, #4002), which the
-  website's page holds for the whole of a submit: a submit cannot land
-  between one of those steps' question and its build, and of two decants
-  at the same moment the second waits and finds the first's sleeve. The
-  question asked of every line typed, at a lone login and at the respawn
-  pick is not under the lock: it can be answered "it has its sleeve"
-  while the website is still building that sleeve. 📋 UNBUILT (#4006;
+  The three steps that decant ask and build under the account's decant
+  lock (`one_decant_at_a_time`, #4002), which the website's page holds
+  for the whole of a submit: a submit cannot land between one of those
+  steps' question and its build, and of two decants at the same moment
+  the second waits and finds the first's sleeve. The question asked of
+  every line typed and at a lone login (`ended_because_the_sleeve_exists`)
+  is asked and acted on under the same lock, and so is the closing step
+  (`already_decanted`), which the respawn pick leads to: a body is on
+  the account's list while the website is still building it, and the
+  menu waits for the page before it wakes anybody in it (#4006;
   `WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Edge cases, 4).
   What is checked (`_has_its_sleeve_already`): the account has a living
   sleeve, and either is owed no respawn (`Account.respawn_owed()`) or has
@@ -205,8 +207,9 @@ into.
 - If another account is in the chosen sleeve, the waking is refused with
   Evennia's line and the account is woken in none, as an account with one
   sleeve is. 📋 UNBUILT (#4011: the sleeve's own account takes it).
-- A login does not wait for a sleeve the website is still building.
-  📋 UNBUILT (#4006).
+- A login waits for a sleeve the website is still building
+  (`Account._wake_or_decant` runs under the account's decant lock,
+  #4006).
 
 **The end of a character menu** that finds the account has its sleeve
 already (`already_decanted`) wakes it in the newest living sleeve

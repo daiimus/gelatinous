@@ -55,6 +55,9 @@ def _account(active=(), menu=None):
     # not the account's sleeve.
     acc.sleeve_to_wake = Account.sleeve_to_wake.__get__(acc, Account)
     acc.at_post_login = Account.at_post_login.__get__(acc, Account)
+    # The part of a login that reads the sleeves is a method of its own
+    # (#4006); bound for real, or the stand-in account does nothing.
+    acc._wake_or_decant = Account._wake_or_decant.__get__(acc, Account)
     return acc
 
 
