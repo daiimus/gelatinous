@@ -876,6 +876,13 @@ def _menu_session(caller):
     return connected[0] if connected else None
 
 
+#: Said to a connection that a waking left out of the sleeve: by the
+#: closing step when its own try fails (`already_decanted`), and to one
+#: of the others that did not wake beside the connection that typed
+#: (`_wake_in`, #4004).
+MSG_RECONNECT_TO_WAKE = "|yReconnect to wake in it.|n"
+
+
 def _wake_in(caller: Any, char: Any) -> None:
     """
     Wake the account's connections in *char*, the sleeve its menu ends
@@ -913,10 +920,15 @@ def _wake_in(caller: Any, char: Any) -> None:
 
     One of the others failing to wake stops nothing. The decant is done
     and is not reported as failed; the failure is noted for staff, and
-    that connection is left as Evennia left it: out of character, where
-    `ic <name>` or its next login wakes it; or in the sleeve, possibly
-    without its look at the room, when it was the hook after the waking
-    that failed.
+    that connection is left as Evennia left it:
+
+    - out of character. It is told to reconnect (`MSG_RECONNECT_TO_WAKE`,
+      #4004), and its next login wakes it. Owner, 2026-12-31, shown a
+      second window that fails to wake at the end of the menu and is
+      told nothing, with the recommendation that it is told to
+      reconnect: "Your recommmendation is fine";
+    - or in the sleeve, possibly without its look at the room, when it
+      was the hook after the waking that failed. It is told nothing.
     """
     typed = _menu_session(caller)
     if typed is None:
@@ -935,6 +947,8 @@ def _wake_in(caller: Any, char: Any) -> None:
                 from world.combat.debug import get_splattercast
                 get_splattercast().msg(
                     f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
+                if caller.get_puppet(session) != char:
+                    caller.msg(MSG_RECONNECT_TO_WAKE, session=session)
 
 
 def already_decanted(caller, raw_string, **kwargs):
@@ -990,7 +1004,7 @@ def already_decanted(caller, raw_string, **kwargs):
         left_out = [s for s in caller.sessions.all()
                     if caller.get_puppet(s) != char]
         if left_out:
-            caller.msg("|yReconnect to wake in it.|n", session=left_out)
+            caller.msg(MSG_RECONNECT_TO_WAKE, session=left_out)
         from world.combat.debug import get_splattercast
         get_splattercast().msg(f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
     return None

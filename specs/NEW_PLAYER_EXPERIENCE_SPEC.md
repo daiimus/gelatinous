@@ -296,11 +296,14 @@ What follows from the rule, none of it put to the owner:
   "Reconnect to wake in it." is said to each connection that is not in
   the sleeve, and to no other. A refusal Evennia makes by message is
   said once and nobody is woken. If one of the others fails to wake, the
-  decant is not reported as failed and that connection is told nothing:
-  it is out of character, where `ic <name>` or its next login wakes it,
-  or it is in the sleeve, possibly without its look at the room (when
-  the hook after the waking failed). No ordinary cause of any of these
-  is known.
+  decant is not reported as failed, and the failure is noted for staff.
+  That connection is either out of character, and is told "Reconnect to
+  wake in it." (#4004): its next login wakes it. Or it is in the sleeve,
+  possibly without its look at the room (when the hook after the waking
+  failed), and is told nothing. Owner, 2026-12-31, shown a second window
+  that fails to wake at the end of the menu and is told nothing, with
+  the recommendation that it is told to reconnect: "Your recommmendation
+  is fine". No ordinary cause of any of these is known.
 - **How the second connection wakes.** It joins the first the way a
   second login joins a character in play (§5, "A connection that
   joins"): Evennia tells the one that joins "Sharing NAME with another
