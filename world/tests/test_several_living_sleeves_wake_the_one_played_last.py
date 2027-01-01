@@ -299,23 +299,20 @@ class ARealLogin(_TwoSleeves):
         self.assertEqual(window.puppet, self.older)
         self.assertEqual(self.player.db.sleeve_played_last, self.older)
 
-    def test_a_waking_refused_because_another_account_is_in_it_is_not_noted(self):
-        """Evennia refuses by message and returns: the account is not in
-        the sleeve, and it is not the one it played last."""
+    def test_a_waking_evennia_refuses_by_message_is_not_noted(self):
+        """Evennia tells the account why and returns: the account is not
+        in the sleeve, and it is not the one it played last. Here the
+        sleeve's lock refuses its own account. (Another account being in
+        the sleeve is no longer a refusal: the sleeve's own account
+        takes it back, #4011.)"""
         window = self.log_in()
         self.assertEqual(self.player.db.sleeve_played_last, self.newer)
-        # Staff step into the player's other sleeve.
-        self.account.puppet_object(self.session, self.older)
-        try:
-            self.assertEqual(self.session.puppet, self.older)
+        self.older.locks.add("puppet:false()")
 
-            self.player.puppet_object(window, self.older)
+        self.player.puppet_object(window, self.older)
 
-            self.assertEqual(window.puppet, self.newer)
-            self.assertEqual(self.player.db.sleeve_played_last, self.newer)
-        finally:
-            # Before tearDown deletes the staff account.
-            self.account.unpuppet_object(self.session)
+        self.assertEqual(window.puppet, self.newer)
+        self.assertEqual(self.player.db.sleeve_played_last, self.newer)
 
     def test_a_first_sleeve_that_was_never_woken_is_not_the_one_played_last(self):
         """Evennia notes a first character as `_last_puppet` when it is
