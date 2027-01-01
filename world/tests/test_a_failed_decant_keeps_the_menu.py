@@ -585,12 +585,69 @@ class EveryConnectionAtTheMenuIsWoken(_RespawnDoor):
                                   mock.call(earlier, body), mock.call(later, body)])
                 self.assertEqual([self.session.puppet, other.puppet], [body, body])
                 self.assertIsNone(failing[0].puppet)
-                # Noted for staff, and nobody is told anything.
+                # Noted for staff, and the one left out is told to
+                # reconnect (#4004): that one, once, and nobody else.
                 noted = [str(c.args[0]) for c
                          in staff_channel.return_value.msg.call_args_list]
                 self.assertEqual(len(noted), 1, noted)
                 self.assertIn("CHARCREATE_PUPPET_ERROR", noted[0])
-                self.assertEqual(self.seen, [])
+                self.assertEqual(self.seen, ["|yReconnect to wake in it.|n"])
+                self.assertEqual(self._told_to_reconnect(), [failing[0]])
+                self.account.msg.reset_mock()
+
+    def test_two_of_the_others_failing_are_each_told_once(self):
+        def wake(session, sleeve):
+            if session is not self.session:
+                raise RuntimeError("boom")
+            _put_in(session, sleeve)
+
+        earlier, later, connected = self._three_connections(wake)
+        body = self.living_sleeve()
+        with connected, mock.patch(
+                "world.combat.debug.get_splattercast") as staff_channel:
+            charcreate._wake_in(self.account, body)
+        self.assertEqual(self.session.puppet, body)
+        self.assertEqual([earlier.puppet, later.puppet], [None, None])
+        self.assertEqual(self._told_to_reconnect(), [earlier, later])
+        self.assertEqual(self.seen, ["|yReconnect to wake in it.|n"] * 2)
+        self.assertEqual(len(staff_channel.return_value.msg.call_args_list), 2)
+
+    def test_control_when_every_connection_wakes_nobody_is_told(self):
+        earlier, later, connected = self._three_connections(_put_in)
+        body = self.living_sleeve()
+        with connected, mock.patch(
+                "world.combat.debug.get_splattercast") as staff_channel:
+            charcreate._wake_in(self.account, body)
+        self.assertEqual([self.session.puppet, earlier.puppet, later.puppet],
+                         [body, body, body])
+        self.assertEqual(staff_channel.return_value.msg.call_args_list, [])
+        self.assertEqual(self.seen, [])
+
+    def test_one_of_the_others_that_fails_once_it_is_in_the_sleeve_is_told_nothing(self):
+        # `puppet_object` puts the connection in the body and then calls
+        # the hook that looks at the room. If that hook fails, the
+        # connection is in the sleeve: "reconnect to wake in it" would
+        # not be true of it.
+        failing = []
+
+        def wake(session, sleeve):
+            _put_in(session, sleeve)
+            if session is failing[0]:
+                raise RuntimeError("boom")
+
+        earlier, later, connected = self._three_connections(wake)
+        failing.append(later)
+        body = self.living_sleeve()
+        with connected, mock.patch(
+                "world.combat.debug.get_splattercast") as staff_channel:
+            charcreate._wake_in(self.account, body)
+        self.assertEqual([self.session.puppet, earlier.puppet, later.puppet],
+                         [body, body, body])
+        noted = [str(c.args[0]) for c
+                 in staff_channel.return_value.msg.call_args_list]
+        self.assertEqual(len(noted), 1, noted)
+        self.assertIn("CHARCREATE_PUPPET_ERROR", noted[0])
+        self.assertEqual(self.seen, [])
 
     def test_a_decant_is_not_reported_as_failed_for_one_of_the_others(self):
         self.pick()
@@ -605,11 +662,14 @@ class EveryConnectionAtTheMenuIsWoken(_RespawnDoor):
         failing.append(earlier)
         with connected:
             self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+            told = self._told_to_reconnect()
         body = ObjectDB.objects.get(db_key="Ilse Varga I")
         self.assertEqual([self.session.puppet, later.puppet], [body, body])
-        for line in ("Error creating character", "already been decanted",
-                     "Reconnect to wake"):
+        for line in ("Error creating character", "already been decanted"):
             self.assertFalse(self.heard(line), self.seen)
+        # The one that did not wake is told to reconnect (#4004), and
+        # only that one.
+        self.assertEqual(told, [earlier])
 
     def test_when_the_one_that_typed_does_not_wake_neither_do_the_others(self):
         # What is then said goes to the account, and is true of each of

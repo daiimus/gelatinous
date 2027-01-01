@@ -876,6 +876,13 @@ def _menu_session(caller):
     return connected[0] if connected else None
 
 
+#: Said to a connection that a waking left out of the sleeve: by the
+#: closing step when its own try fails (`already_decanted`), and to one
+#: of the others that did not wake beside the connection that typed
+#: (`_wake_in`, #4004).
+MSG_RECONNECT_TO_WAKE = "|yReconnect to wake in it.|n"
+
+
 def _wake_in(caller: Any, char: Any) -> None:
     """
     Wake the account's connections in *char*, the sleeve its menu ends
@@ -913,10 +920,43 @@ def _wake_in(caller: Any, char: Any) -> None:
 
     One of the others failing to wake stops nothing. The decant is done
     and is not reported as failed; the failure is noted for staff, and
-    that connection is left as Evennia left it: out of character, where
-    `ic <name>` or its next login wakes it; or in the sleeve, possibly
-    without its look at the room, when it was the hook after the waking
-    that failed.
+    that connection is left as Evennia left it:
+
+    - not in the sleeve. It is told to reconnect
+      (`MSG_RECONNECT_TO_WAKE`, #4004). A login wakes an account in its
+      living sleeve, and with several (staff) in the one it played last,
+      which is this sleeve once the connection that typed has woken in
+      it (#4005). If whatever failed the waking lasts, the login fails
+      the same way;
+    - or in the sleeve, possibly without its look at the room, when it
+      was the hook after the waking that failed. It is told nothing.
+
+    What that connection has read by then: the decant's banner, and as
+    a rule Evennia's "Sharing NAME with another of your sessions.",
+    which `puppet_object` sends before the steps that can fail. The
+    connections in the sleeve have read "NAME is now shared from another
+    of your sessions." for it. Those two lines are Evennia's and are not
+    taken back.
+
+    Owner, 2026-12-31, shown four cases with a recommendation for each.
+    The fourth: a player has two windows at the character menu, the
+    second fails to wake at the end, and it is told nothing;
+    recommended, that it is told to reconnect. His answer to the four:
+    "Your recommmendation is fine but situation 3 should never occur,
+    no?" (Situation 3 was an account with two living sleeves, #4005.)
+
+    Not covered:
+
+    - the line can be said twice to one connection. If a later step of
+      the same decant fails after this returns, the closing step
+      (`already_decanted`) tries again every connection that is in no
+      body; one that fails again is told again, and one that wakes was
+      told to reconnect first. It takes two separate failures;
+    - a connection Evennia refuses by message, with nothing raised, is
+      told nothing more. The one way found to that, once the connection
+      that typed has woken, is the sleeve being archived from the
+      website while the others are woken; reconnecting would not wake
+      it then.
     """
     typed = _menu_session(caller)
     if typed is None:
@@ -935,6 +975,8 @@ def _wake_in(caller: Any, char: Any) -> None:
                 from world.combat.debug import get_splattercast
                 get_splattercast().msg(
                     f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
+                if caller.get_puppet(session) != char:
+                    caller.msg(MSG_RECONNECT_TO_WAKE, session=session)
 
 
 def already_decanted(caller, raw_string, **kwargs):
@@ -990,7 +1032,7 @@ def already_decanted(caller, raw_string, **kwargs):
         left_out = [s for s in caller.sessions.all()
                     if caller.get_puppet(s) != char]
         if left_out:
-            caller.msg("|yReconnect to wake in it.|n", session=left_out)
+            caller.msg(MSG_RECONNECT_TO_WAKE, session=left_out)
         from world.combat.debug import get_splattercast
         get_splattercast().msg(f"CHARCREATE_PUPPET_ERROR: {char.key}: {e}")
     return None
