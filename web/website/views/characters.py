@@ -24,6 +24,7 @@ from evennia.web.website.views.characters import (
 )
 
 # Import forms module (Evennia pattern)
+from typeclasses.accounts import decanting
 from web.website import forms
 
 # How many loads of the Decant Sleeve page keep their cards (#3965). Every
@@ -211,11 +212,14 @@ class CharacterCreateView(EvenniaCharacterCreateView):
         asked whether the account had its sleeve before either had built
         one, and both built. Under the account's decant lock the second
         waits for the first to finish, and is then answered as a late
-        submit is: by `already_decanted`, or by the form's own limit
-        check. See `Account.decant_lock`.
+        submit is. A respawn card: by `already_decanted`. The manual
+        form: its name is checked before its limit, so sent twice it
+        reads "That name is already taken." (its own new sleeve has the
+        name), and with another name the limit line of `form_valid`.
+        See `decanting` in typeclasses/accounts.py.
         """
         account = request.user
-        with account.decant_lock:
+        with decanting(account):
             return self._submit(request, account, *args, **kwargs)
 
     def _submit(self, request, account, *args, **kwargs):
@@ -398,9 +402,11 @@ class CharacterCreateView(EvenniaCharacterCreateView):
 
         `last_character` is left alone here. The telnet menu clears it at
         this point; it runs on the game's own thread. A page runs on a web
-        thread beside it, where a second submit can arrive while the first
-        is still building its sleeve, and a clear made then would outlive
-        a build that failed.
+        thread beside it, and a death can be half recorded there when the
+        question is asked (the pointer set, the archived flag not yet): a
+        clear made then would lose a respawn that is still owed. (A second
+        submit no longer arrives while the first is building: `post` holds
+        the account's decant lock, #4002.)
 
         Args:
             sleeves (list): The account's living sleeves, at least one.

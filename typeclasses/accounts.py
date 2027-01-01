@@ -22,14 +22,87 @@ several more options for customizing the Guest account system.
 
 """
 
+import contextlib
 import threading
 
 from evennia.accounts.accounts import DefaultAccount, DefaultGuest
+from evennia.utils import logger
 
-#: The lock each account's decants are made under (`Account.decant_lock`),
-#: by account id. One is added the first time an account is asked for
-#: its lock, and kept for as long as the server runs.
+#: The lock each account's decants are made under (`decanting`), by
+#: account id. One is added the first time an account's lock is asked
+#: for, and kept for as long as the server runs.
 _DECANT_LOCKS: dict = {}
+
+#: The longest a thread waits for an account's decant lock, in seconds.
+#: The game's own thread is one of the threads that wait, and while it
+#: waits the game is stopped for everybody. A decant takes a fraction of
+#: a second, so a wait this long means the holder is stuck; the waiter
+#: then goes on without the lock (`decanting`).
+DECANT_LOCK_WAIT = 5.0
+
+
+def decant_lock(account) -> "threading.RLock":
+    """The lock *account*'s decants are made under. Take it with
+    `decanting`; this is for asking whether it is held."""
+    return _DECANT_LOCKS.setdefault(account.id, threading.RLock())
+
+
+@contextlib.contextmanager
+def decanting(account):
+    """
+    Hold *account*'s decant lock for the length of a `with` block (#4002).
+
+    An account may hold one living sleeve. Every door that makes one
+    asks whether the account already has one and then builds the body,
+    and the body is on the account's list only when it is built
+    (Evennia's `create` asks, builds, then adds). The website answers
+    each request on a thread of its own, beside the game, so two decants
+    could both be told "no" before either body was on the list: two
+    submits of one page (a double click), or a page and the character
+    menu. Each then made a sleeve.
+
+    Under this lock the second waits for the first and then asks. It is
+    answered as a late one is: the respawn page and the menu say "A
+    sleeve has already been decanted for you"; the manual form says the
+    name is taken when it was sent twice, and gives its limit line for
+    another name.
+
+    It is held:
+
+    - by the website's page for the whole of a submit
+      (`CharacterCreateView.post`);
+    - by the menu's three steps that decant, around their question and
+      their build (`one_decant_at_a_time` in commands/charcreate.py);
+    - by `Character.create` beneath them all, where Evennia asks about
+      the free slot and builds.
+
+    The thread that holds it may take it again, so a door keeps it
+    across the call beneath. One lock for each account: another
+    account's decant does not wait on it. Any account will do, a guest
+    included: the lock is found by the account's id.
+
+    The wait has an end (`DECANT_LOCK_WAIT`). The game's own thread
+    waits here when the menu decants while a submit for the same account
+    is in progress on the website, and the game is stopped while it
+    does. A thread that has not been given the lock by then goes on
+    without it, as every decant did before there was a lock, and the
+    failure is logged. The block is given whether the lock is held.
+
+    Not under it: the menu's way out for an account that already has
+    its sleeve, and a login. Each can still act on a sleeve that the
+    website is in the middle of building (#4006).
+    """
+    lock = decant_lock(account)
+    held = lock.acquire(timeout=DECANT_LOCK_WAIT)
+    if not held:
+        logger.log_err(
+            f"Decant lock of account #{account.id} was not let go within "
+            f"{DECANT_LOCK_WAIT} s; going on without it (#4002).")
+    try:
+        yield held
+    finally:
+        if held:
+            lock.release()
 
 
 #: What stock Evennia's out-of-character screen says to an account with
@@ -209,38 +282,6 @@ class Account(DefaultAccount):
     def archived_sleeves(self):
         """This account's archived sleeves (tag-indexed, one query)."""
         return self._sleeves_split()[1]
-
-    @property
-    def decant_lock(self) -> "threading.RLock":
-        """
-        The lock a decant for this account is made under (#4002).
-
-        An account may hold one living sleeve. Every door that makes one
-        asks whether the account already has one and then builds the
-        body, and the body is on the account's list only when it is
-        built. The website answers each request on a thread of its own,
-        beside the game, so two decants could both be told "no" before
-        either body was on the list: two submits of one page (a double
-        click), or a page and the character menu. Each then made a
-        sleeve.
-
-        Under this lock the second waits for the first, and then reads
-        what a late one reads: "A sleeve has already been decanted for
-        you".
-
-        It is held:
-
-        - by each door, around its question and its build: the website's
-          `CharacterCreateView.post`, and the menu's steps that decant
-          (`one_decant_at_a_time` in commands/charcreate.py);
-        - by `Character.create` beneath them all, where Evennia asks
-          about the free slot and builds.
-
-        The thread that holds it may take it again, so a door keeps it
-        across the call beneath. One lock for each account: another
-        account's decant does not wait on it.
-        """
-        return _DECANT_LOCKS.setdefault(self.id, threading.RLock())
 
     def check_available_slots(self, **kwargs):
         """

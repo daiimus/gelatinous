@@ -7,14 +7,16 @@ each request on a thread of its own, so two decants at the same moment
 (a double click on the respawn page; a page and the character menu) were
 both told "no", and both built.
 
-Each account has a lock (`Account.decant_lock`). It is held by each door
-around its question and its build, and by `Character.create` beneath them
-all. The second of two decants waits for the first and then reads what a
-late one reads.
+Each account has a lock, taken with `decanting(account)`
+(typeclasses/accounts.py). It is held by the website's page for the whole
+of a submit, by the menu's three steps that decant, and by
+`Character.create` beneath them all. The second of two decants waits for
+the first and then asks.
 
 What is shown here:
 
-- the lock itself: one for each account, and the holder may take it again;
+- the lock: one for each account, the holder may take it again, and a
+  wait for it has an end;
 - the call beneath every door runs Evennia's question and build under it,
   and two calls at once for one account make one body. The race is run
   on a stand-in for Evennia's `create` that asks, waits and then builds,
@@ -22,26 +24,39 @@ What is shown here:
   share a test's database. A control runs the same two calls on the
   stand-in with no lock, and gets two bodies;
 - each door holds it: both paths of the website's page and the menu's
-  three steps that decant.
+  three steps that decant;
+- what the second of two submits reads, run one after the other (the
+  second has waited for the first). The menu's own answer to a sleeve
+  made elsewhere is in test_a_failed_decant_keeps_the_menu.
 
 Whether a lock is held is asked from another thread: the thread that
 holds it would be given it again.
 """
+import re
 import threading
 import time
+from inspect import getfullargspec, isfunction
 from unittest import mock
 
 from django.http import HttpResponseRedirect
 from django.test import Client, override_settings
 from django.urls import reverse
+from evennia import create_object
 from evennia.objects.objects import DefaultCharacter
+from evennia.utils import create
+from evennia.utils.evmenu import EvMenu
 from evennia.utils.test_resources import EvenniaTest
 from evennia.web.website.views.characters import (
     CharacterCreateView as EvenniaCharacterCreateView)
 
 from commands import charcreate
+from typeclasses import accounts
+from typeclasses.accounts import decant_lock, decanting
 from typeclasses.characters import Character
 from web.website.views.characters import CharacterCreateView
+
+STEPS = ("respawn_finalize_template", "respawn_flash_clone",
+         "first_char_finalize")
 
 
 def held(lock) -> bool:
@@ -63,30 +78,115 @@ def held(lock) -> bool:
 class TheLock(EvenniaTest):
 
     def test_control_a_lock_nobody_took_is_not_held(self):
-        self.assertFalse(held(self.account2.decant_lock))
+        self.assertFalse(held(decant_lock(self.account2)))
 
     def test_control_a_lock_that_is_taken_reads_as_held(self):
-        with self.account2.decant_lock:
-            self.assertTrue(held(self.account2.decant_lock))
-        self.assertFalse(held(self.account2.decant_lock))
+        with decanting(self.account2) as got:
+            self.assertTrue(got)
+            self.assertTrue(held(decant_lock(self.account2)))
+        self.assertFalse(held(decant_lock(self.account2)))
 
     def test_an_account_is_given_the_same_lock_each_time(self):
-        self.assertIs(self.account2.decant_lock, self.account2.decant_lock)
+        self.assertIs(decant_lock(self.account2), decant_lock(self.account2))
 
     def test_each_account_has_its_own(self):
-        self.assertIsNot(self.account.decant_lock, self.account2.decant_lock)
-        with self.account.decant_lock:
-            self.assertTrue(held(self.account.decant_lock))
-            self.assertFalse(held(self.account2.decant_lock))
+        self.assertIsNot(decant_lock(self.account), decant_lock(self.account2))
+        with decanting(self.account):
+            self.assertTrue(held(decant_lock(self.account)))
+            self.assertFalse(held(decant_lock(self.account2)))
 
     def test_the_thread_that_holds_it_may_take_it_again(self):
         """A door holds it across the call beneath, which takes it too."""
-        with self.account2.decant_lock:
-            self.assertTrue(
-                self.account2.decant_lock.acquire(blocking=False))
-            self.account2.decant_lock.release()
-            self.assertTrue(held(self.account2.decant_lock))
-        self.assertFalse(held(self.account2.decant_lock))
+        with decanting(self.account2) as first:
+            with decanting(self.account2) as second:
+                self.assertEqual((first, second), (True, True))
+                self.assertTrue(held(decant_lock(self.account2)))
+            # Letting go once does not let go of the door's hold.
+            self.assertTrue(held(decant_lock(self.account2)))
+        self.assertFalse(held(decant_lock(self.account2)))
+
+    def test_a_failure_inside_lets_go(self):
+        with self.assertRaises(RuntimeError):
+            with decanting(self.account2):
+                raise RuntimeError("the build failed")
+        self.assertFalse(held(decant_lock(self.account2)))
+
+    def test_a_guest_account_has_one_too(self):
+        """`Guest` is not built on the game's `Account`: the lock is
+        found by the account's id, whatever its class."""
+        guest = create.create_account(
+            "a_guest", email=None, password="a-long-enough-password-1",
+            typeclass="typeclasses.accounts.Guest")
+        self.addCleanup(guest.delete)
+        with decanting(guest) as got:
+            self.assertTrue(got)
+            self.assertTrue(held(decant_lock(guest)))
+            self.assertFalse(held(decant_lock(self.account2)))
+
+
+class TheWaitHasAnEnd(EvenniaTest):
+    """The game's own thread is one of the threads that wait, and the
+    game is stopped while it does. A holder that never lets go must not
+    stop it for good."""
+
+    def setUp(self):
+        super().setUp()
+        self.taken = threading.Event()
+        self.let_go = threading.Event()
+        self.holder = threading.Thread(target=self._hold)
+
+    def _hold(self):
+        with decanting(self.account2):
+            self.taken.set()
+            self.let_go.wait(30)
+
+    def stuck_holder(self):
+        self.holder.start()
+        self.assertTrue(self.taken.wait(5), "harness: the holder never held")
+        self.addCleanup(self.holder.join)
+        self.addCleanup(self.let_go.set)
+
+    def test_a_waiter_goes_on_without_the_lock_and_says_so(self):
+        self.stuck_holder()
+        with mock.patch.object(accounts, "DECANT_LOCK_WAIT", 0.2), \
+                mock.patch.object(accounts.logger, "log_err") as logged:
+            started = time.monotonic()
+            with decanting(self.account2) as got:
+                waited = time.monotonic() - started
+                self.assertFalse(got)
+        self.assertGreaterEqual(waited, 0.2)
+        self.assertLess(waited, 3)
+        self.assertEqual(logged.call_count, 1)
+        self.assertIn(f"#{self.account2.id}", logged.call_args.args[0])
+        # The waiter never held it, and did not let go of the holder's.
+        self.assertTrue(held(decant_lock(self.account2)))
+        self.let_go.set()
+        self.holder.join()
+        self.assertFalse(held(decant_lock(self.account2)))
+
+    def test_control_a_lock_that_is_free_is_given_at_once_and_nothing_is_logged(self):
+        with mock.patch.object(accounts, "DECANT_LOCK_WAIT", 0.2), \
+                mock.patch.object(accounts.logger, "log_err") as logged:
+            started = time.monotonic()
+            with decanting(self.account2) as got:
+                waited = time.monotonic() - started
+                self.assertTrue(got)
+        self.assertLess(waited, 0.2)
+        self.assertEqual(logged.call_count, 0)
+
+    def test_a_holder_that_lets_go_in_time_is_waited_for(self):
+        self.stuck_holder()
+        threading.Timer(0.2, self.let_go.set).start()
+        with mock.patch.object(accounts.logger, "log_err") as logged:
+            with decanting(self.account2) as got:
+                self.assertTrue(got)
+        self.assertEqual(logged.call_count, 0)
+
+    def test_the_longest_wait_is_seconds(self):
+        """Long enough for any decant, short enough that a stuck holder
+        is a pause and not an outage."""
+        self.assertGreaterEqual(accounts.DECANT_LOCK_WAIT, 2)
+        self.assertLessEqual(accounts.DECANT_LOCK_WAIT, 10)
 
 
 def evennias_create(stand_in):
@@ -101,7 +201,7 @@ class TheCallBeneathEveryDoor(EvenniaTest):
         seen = []
 
         def stand_in(cls, key, account=None, **kwargs):
-            seen.append(held(account.decant_lock))
+            seen.append(held(decant_lock(account)))
             return "made", []
 
         with evennias_create(stand_in):
@@ -109,7 +209,7 @@ class TheCallBeneathEveryDoor(EvenniaTest):
                                       account=self.account2)
         self.assertEqual(result, ("made", []))
         self.assertEqual(seen, [True])
-        self.assertFalse(held(self.account2.decant_lock))
+        self.assertFalse(held(decant_lock(self.account2)))
 
     def test_what_it_was_asked_is_handed_on(self):
         handed = []
@@ -134,7 +234,7 @@ class TheCallBeneathEveryDoor(EvenniaTest):
         with evennias_create(stand_in):
             with self.assertRaises(RuntimeError):
                 Character.create("Ottilie Brandt I", account=self.account2)
-        self.assertFalse(held(self.account2.decant_lock))
+        self.assertFalse(held(decant_lock(self.account2)))
 
     def test_a_character_for_no_account_takes_no_lock(self):
         called = []
@@ -147,9 +247,25 @@ class TheCallBeneathEveryDoor(EvenniaTest):
             self.assertEqual(Character.create("Nobody's"), ("made", []))
         self.assertEqual(called, [None])
 
+    def test_a_guests_character_is_made_under_the_guests_lock(self):
+        guest = create.create_account(
+            "a_guest", email=None, password="a-long-enough-password-1",
+            typeclass="typeclasses.accounts.Guest")
+        self.addCleanup(guest.delete)
+        seen = []
+
+        def stand_in(cls, key, account=None, **kwargs):
+            seen.append(held(decant_lock(account)))
+            return "made", []
+
+        with evennias_create(stand_in):
+            self.assertEqual(Character.create("A Guest", account=guest),
+                             ("made", []))
+        self.assertEqual(seen, [True])
+
     def test_the_real_call_still_makes_a_sleeve(self):
         """Control: with nothing standing in, a sleeve is made and is on
-        the account's list."""
+        the account's list, and a second is refused."""
         for body in list(self.account2.characters):
             self.account2.characters.remove(body)
         with override_settings(MAX_NR_CHARACTERS=1):
@@ -164,7 +280,7 @@ class TheCallBeneathEveryDoor(EvenniaTest):
         self.assertIsNone(again)
         self.assertEqual(errors,
                          ["You may only have a maximum of 1 character."])
-        self.assertFalse(held(self.account2.decant_lock))
+        self.assertFalse(held(decant_lock(self.account2)))
 
 
 class TwoAtOnce(EvenniaTest):
@@ -190,16 +306,16 @@ class TwoAtOnce(EvenniaTest):
         self.on_the_list.append(key)
         return key, []
 
-    def both(self, call, *accounts):
+    def both(self, call, *accounts_):
         """Run *call* for two names at once; what each was answered."""
         answers = {}
 
         def run(key, account):
             answers[key] = call(key, account)
 
-        accounts = accounts or (self.account2, self.account2)
+        accounts_ = accounts_ or (self.account2, self.account2)
         threads = [threading.Thread(target=run, args=(key, account))
-                   for key, account in zip(("one", "two"), accounts)]
+                   for key, account in zip(("one", "two"), accounts_)]
         for thread in threads:
             thread.start()
         for thread in threads:
@@ -255,20 +371,50 @@ class TwoAtOnce(EvenniaTest):
         self.assertEqual(side_by_side, [2, 2])
 
 
+FIRST_CHARACTER = {
+    'first_name': "Ottilie", 'last_name': "Brandt", 'sex': 'female',
+    'height': 'average', 'build': 'average', 'grit': 75, 'resonance': 75,
+    'intellect': 75, 'motorics': 75, 'desc': "",
+}
+
+
 @override_settings(MAX_NR_CHARACTERS=1)
-class TheWebsite(EvenniaTest):
-    """Both paths of the Decant Sleeve page, through the game's real URL
-    configuration."""
+class _Page(EvenniaTest):
+    """The Decant Sleeve page for an ordinary player with no sleeve,
+    through the game's real URL configuration."""
 
     def setUp(self):
         super().setUp()
         self.url = reverse('character-create')
+        for body in list(self.account2.characters):
+            self.account2.characters.remove(body)
         self.client = Client()
         self.client.force_login(self.account2)
+
+    def said(self, response):
+        return [str(m) for m in response.wsgi_request._messages]
+
+    def said_since(self, earlier, response):
+        """What *response* added. A message stays queued until a page
+        shows it, and a redirect shows none, so the second answer still
+        carries the first's."""
+        before = self.said(earlier)
+        after = self.said(response)
+        self.assertEqual(after[:len(before)], before)
+        return after[len(before):]
+
+    def living(self):
+        return [c.key for c in self.account2.active_sleeves]
+
+
+class TheWebsite(_Page):
+
+    def setUp(self):
+        super().setUp()
         self.seen = []
 
     def probe(self, *args, **kwargs):
-        self.seen.append(held(self.account2.decant_lock))
+        self.seen.append(held(decant_lock(self.account2)))
         return HttpResponseRedirect(reverse('character-manage'))
 
     def test_a_respawn_card_is_acted_on_under_the_lock(self):
@@ -278,7 +424,7 @@ class TheWebsite(EvenniaTest):
             self.client.post(self.url, {'sleeve_choice': 'template_0'})
         self.assertEqual(door.call_count, 1)
         self.assertEqual(self.seen, [True])
-        self.assertFalse(held(self.account2.decant_lock))
+        self.assertFalse(held(decant_lock(self.account2)))
 
     def test_the_first_character_form_is_acted_on_under_the_lock(self):
         """The form's own checks and its build are Evennia's `post` and
@@ -288,12 +434,12 @@ class TheWebsite(EvenniaTest):
             self.client.post(self.url, {'first_name': "Ottilie"})
         self.assertEqual(door.call_count, 1)
         self.assertEqual(self.seen, [True])
-        self.assertFalse(held(self.account2.decant_lock))
+        self.assertFalse(held(decant_lock(self.account2)))
 
     def test_the_stale_form_answer_is_given_under_the_lock_too(self):
         """Whether a respawn is owed is part of the question."""
         def owed():
-            self.seen.append(held(self.account2.decant_lock))
+            self.seen.append(held(decant_lock(self.account2)))
             return True
 
         with mock.patch.object(type(self.account2), "respawn_owed",
@@ -311,7 +457,7 @@ class TheWebsite(EvenniaTest):
                 with self.assertRaises(RuntimeError):
                     self.client.post(self.url,
                                      {'sleeve_choice': 'template_0'})
-        self.assertFalse(held(self.account2.decant_lock))
+        self.assertFalse(held(decant_lock(self.account2)))
 
     def test_nobody_logged_in_is_sent_to_log_in(self):
         """They have no account, so no lock: the page asks them to log
@@ -320,24 +466,62 @@ class TheWebsite(EvenniaTest):
         self.assertEqual(response.status_code, 302)
         self.assertIn("login", response["Location"])
 
-    def test_control_a_real_first_character_is_still_made(self):
-        """Nothing stands in: the form goes through the lock, Evennia's
-        `post`, the game's `form_valid` and `Character.create`."""
-        for body in list(self.account2.characters):
-            self.account2.characters.remove(body)
-        response = self.client.post(self.url, {
-            'first_name': "Ottilie", 'last_name': "Brandt",
-            'sex': 'female', 'height': 'average', 'build': 'average',
-            'grit': 75, 'resonance': 75, 'intellect': 75, 'motorics': 75,
-            'desc': "",
-        })
+
+class WhatTheSecondOfTwoSubmitsReads(_Page):
+    """Run one after the other: under the lock the second has waited for
+    the first to finish, so this is the order the two are answered in."""
+
+    MADE = ("Character 'Ottilie Brandt I' decanted successfully! GRIM: "
+            "Grit 75, Resonance 75, Intellect 75, Motorics 75")
+
+    def test_control_the_first_of_two_first_character_forms_makes_the_sleeve(self):
+        response = self.client.post(self.url, FIRST_CHARACTER)
+        self.assertEqual(self.said(response)[:1], [self.MADE])
+        self.assertEqual(self.living(), ["Ottilie Brandt I"])
+        self.assertFalse(held(decant_lock(self.account2)))
+
+    def test_the_same_first_character_form_sent_twice(self):
+        """The form checks the name before the limit, and their own new
+        sleeve has the name."""
+        first = self.client.post(self.url, FIRST_CHARACTER)
+        self.assertEqual(self.said(first), [self.MADE])
+        response = self.client.post(self.url, FIRST_CHARACTER)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("That name is already taken.",
+                      response.content.decode())
+        self.assertEqual(self.living(), ["Ottilie Brandt I"])
+
+    def test_a_first_character_form_with_another_name_sent_second(self):
+        first = self.client.post(self.url, FIRST_CHARACTER)
+        response = self.client.post(
+            self.url, dict(FIRST_CHARACTER, first_name="Ilse"))
         self.assertEqual(
-            [str(m) for m in response.wsgi_request._messages][:1],
-            ["Character 'Ottilie Brandt I' decanted successfully! GRIM: "
-             "Grit 75, Resonance 75, Intellect 75, Motorics 75"])
-        self.assertEqual([c.key for c in self.account2.active_sleeves],
-                         ["Ottilie Brandt I"])
-        self.assertFalse(held(self.account2.decant_lock))
+            self.said_since(first, response),
+            ["You may only have a maximum of 1 active character(s). "
+             "Archive an existing sleeve to create a new one."])
+        self.assertEqual(self.living(), ["Ottilie Brandt I"])
+
+    def test_the_same_respawn_card_sent_twice(self):
+        old = create_object("typeclasses.characters.Character",
+                            key="Jorge Jackson I", location=self.room1)
+        self.account2.characters.add(old)
+        old.archive_character(reason="death")
+        page = self.client.get(self.url)
+        address = self.url + re.search(
+            r'<form method="post" action="(\?[^"]*)">',
+            page.content.decode()).group(1)
+        with mock.patch("commands.charcreate.get_start_location",
+                        return_value=self.room2):
+            first = self.client.post(address, {'sleeve_choice': 'template_0'})
+            second = self.client.post(address, {'sleeve_choice': 'template_0'})
+        self.assertEqual(len(self.living()), 1)
+        name = self.living()[0]
+        self.assertTrue(self.said(first)[0].startswith(
+            f"Character '{name}' decanted successfully!"), self.said(first))
+        self.assertEqual(
+            self.said_since(first, second),
+            [f"A sleeve has already been decanted for you: {name}."])
+        self.assertEqual(second["Location"], reverse('character-manage'))
 
 
 class TheMenu(EvenniaTest):
@@ -351,75 +535,53 @@ class TheMenu(EvenniaTest):
 
     def setUp(self):
         super().setUp()
-        self.seen = []
         self.account2.ndb.charcreate_data = {
             'selected_template': dict(self.TEMPLATE),
             'first_name': "Ottilie", 'last_name': "Brandt"}
         self.account2.ndb.charcreate_old_character = self.char2
         self.addCleanup(charcreate._cleanup_charcreate_ndb, self.account2)
 
-    def step_under_probe(self, step):
-        """Run *step* for an account that is answered "it has its sleeve"
-        and so builds nothing; what the lock read when it was asked."""
-        def asked(caller):
-            self.seen.append(held(caller.decant_lock))
-            return True
+    def test_each_step_asks_under_the_lock(self):
+        """Each is run for an account that is answered "it has its
+        sleeve", and so builds nothing."""
+        for name in STEPS:
+            with self.subTest(step=name):
+                seen = []
 
-        with mock.patch.object(charcreate, "_has_its_sleeve_already",
-                               side_effect=asked), \
-                mock.patch.object(charcreate, "already_decanted",
-                                  return_value=None) as ended:
-            self.assertIsNone(step(self.account2, ""))
-        self.assertEqual(ended.call_count, 1)
-        return self.seen
+                def asked(caller):
+                    seen.append(held(decant_lock(caller)))
+                    return True
 
-    def test_a_template_sleeve(self):
-        self.assertEqual(
-            self.step_under_probe(charcreate.respawn_finalize_template),
-            [True])
-        self.assertFalse(held(self.account2.decant_lock))
+                with mock.patch.object(charcreate, "_has_its_sleeve_already",
+                                       side_effect=asked), \
+                        mock.patch.object(charcreate, "already_decanted",
+                                          return_value=None) as ended:
+                    self.assertIsNone(
+                        getattr(charcreate, name)(self.account2, ""))
+                self.assertEqual(ended.call_count, 1)
+                self.assertEqual(seen, [True])
+                self.assertFalse(held(decant_lock(self.account2)))
 
-    def test_a_flash_clone(self):
-        self.assertEqual(
-            self.step_under_probe(charcreate.respawn_flash_clone), [True])
-        self.assertFalse(held(self.account2.decant_lock))
+    def test_each_step_that_fails_lets_go_of_the_lock(self):
+        for name in STEPS:
+            with self.subTest(step=name):
+                with mock.patch.object(
+                        charcreate, "_has_its_sleeve_already",
+                        side_effect=RuntimeError("it failed")):
+                    with self.assertRaises(RuntimeError):
+                        getattr(charcreate, name)(self.account2, "")
+                self.assertFalse(held(decant_lock(self.account2)))
 
-    def test_a_first_character(self):
-        self.assertEqual(
-            self.step_under_probe(charcreate.first_char_finalize), [True])
-        self.assertFalse(held(self.account2.decant_lock))
-
-    def test_control_a_step_that_does_not_decant_takes_no_lock(self):
-        """The probe can say "not held": asked from a step outside the
-        lock, it does."""
-        self.assertFalse(held(self.account2.decant_lock))
-        self.assertEqual(
-            charcreate._has_its_sleeve_already.__name__,
-            "_has_its_sleeve_already")
-        seen = []
-        with mock.patch.object(
-                charcreate, "_has_its_sleeve_already",
-                side_effect=lambda caller: seen.append(
-                    held(caller.decant_lock)) or True):
-            charcreate._has_its_sleeve_already(self.account2)
-        self.assertEqual(seen, [False])
-
-    def test_the_menu_still_finds_each_step_by_its_name(self):
-        """A step is looked up in the module by name, and EvMenu reads
-        how many arguments it takes."""
-        from inspect import getfullargspec, isfunction
-        for name in ("respawn_finalize_template", "respawn_flash_clone",
-                     "first_char_finalize"):
-            step = getattr(charcreate, name)
-            self.assertTrue(isfunction(step), name)
-            self.assertEqual(step.__name__, name)
-            spec = getfullargspec(step)
-            self.assertEqual(spec.args, ["caller", "raw_string"], name)
-            self.assertEqual(spec.varkw, "kwargs", name)
-
-    def test_a_step_that_fails_lets_go_of_the_lock(self):
-        with mock.patch.object(charcreate, "_has_its_sleeve_already",
-                               side_effect=RuntimeError("it failed")):
-            with self.assertRaises(RuntimeError):
-                charcreate.respawn_finalize_template(self.account2, "")
-        self.assertFalse(held(self.account2.decant_lock))
+    def test_the_menu_finds_each_step_and_can_call_it(self):
+        """EvMenu takes its steps from the module by name
+        (`_parse_menudata`) and reads how many arguments each takes
+        before it calls one (`_safe_call`)."""
+        steps = EvMenu._parse_menudata(None, "commands.charcreate")
+        for name in STEPS:
+            with self.subTest(step=name):
+                self.assertIs(steps[name], getattr(charcreate, name))
+                self.assertTrue(isfunction(steps[name]))
+                self.assertEqual(steps[name].__name__, name)
+                spec = getfullargspec(steps[name])
+                self.assertEqual(spec.args, ["caller", "raw_string"])
+                self.assertEqual(spec.varkw, "kwargs")

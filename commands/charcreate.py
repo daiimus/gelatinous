@@ -18,6 +18,7 @@ import time
 import re
 from typing import Any, Callable, Optional
 
+from typeclasses.accounts import decanting
 from world import gametime
 from world.insurance import envelope_line
 
@@ -811,14 +812,18 @@ def one_decant_at_a_time(step: Callable) -> Callable:
     submit on the website could land between the question and the build,
     and each door made a sleeve. Under the lock the step waits for a
     submit that is in progress and then finds its sleeve there; a submit
-    that arrives during the step waits for the step. See
-    `Account.decant_lock`.
+    that arrives during the step waits for the step. See `decanting` in
+    typeclasses/accounts.py, which also says how long the wait may be.
+
+    Only these steps: the menu's other questions of the same kind
+    (`ended_because_the_sleeve_exists`, `_respawn_process_choice`) are
+    asked outside the lock (#4006).
 
     The step keeps its name, which is how the menu finds it.
     """
     @functools.wraps(step)
     def under_the_lock(caller, raw_string, **kwargs):
-        with caller.decant_lock:
+        with decanting(caller):
             return step(caller, raw_string, **kwargs)
     return under_the_lock
 
