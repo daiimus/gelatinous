@@ -417,10 +417,10 @@ Not covered:
   sleeve made on the website, stepped into by staff before its own
   account), it has read the decant scene and the policy card, and the
   sleeve's own account is not shown them again.
-- A menu, an editor or a pager that staff opened on a player's sleeve and
-  left by closing their window, with no stop of the Server: Evennia then
-  takes the name off the body and keeps the menu on it, nothing here is
-  reached, and the player's first line goes to that menu (#4020).
+
+A menu, an editor or a pager that staff opened on a player's sleeve and
+left by closing their window is closed as their connection leaves ("When
+the last connection leaves", in Puppet lifecycle messages).
 
 ### Several living sleeves (#4005)
 
@@ -889,6 +889,36 @@ capitalization only at genuine sentence starts, #1588).
 | First puppet ever | framed decant block, then the room (telnet doors only today — see below), then "A card is taped inside the pod lid: SLEEVE POLICY: …" (every door, #3667); on the telnet first-character door, then "Type help for a list of commands." | the tech scene: pod cracked, envelope unzipped, body peeled from the nutrigel (one-shot `db.decant_announce_pending`, set at every creation point incl. web) |
 | Later logins (nobody of the account in the sleeve yet) | the room | "{Actor} stirs as consciousness returns." Nothing, when the account takes the sleeve from another account that is in it ("A sleeve goes back to its own account"). |
 | Logout | — | "{Actor} goes still, eyes emptying to static; the vacant sleeve is quietly gone." (stow-away behavior preserved: `prelogout_location`, body off-grid) |
+
+**When the last connection leaves** a sleeve, whatever is open on it is
+closed (#4020): a menu, an editor, a pager (`close_what_is_open_on` in
+typeclasses/accounts.py, from `Character.at_post_unpuppet`). Evennia keeps
+each on the body, with a command set that takes the lines typed there,
+and closes none of them when the connection goes. The game opens them on
+the character: `describe`, `operate` and the mixing at a bar (menus),
+`bug` (a menu, then an editor), a long `help` (a pager). One left open
+stayed on the body until the Server next restarted and took the first
+line of whoever woke in it next. Owner, 2027-01-01, shown three cases,
+each with what happened then and a recommendation: staff step into a
+player's character, open `describe`, and close their window without
+leaving the menu (the player's first line was taken by it; recommended,
+closed when the connection leaves); a player's own connection drops in
+the middle of `describe` (still open at their next login, though nothing
+on screen said so; recommended, closed when they leave, and nothing they
+entered is lost, because each part is saved as it is typed); a player's
+connection drops while they are typing a `bug` report (still open at
+their next login with what they typed; recommended, closed when they
+leave, and the unfinished text is lost, as it is at a restart). Told
+that the third is the one with a real cost, and asked "Shall I make the
+game close whatever is open on a character when its last connection
+leaves?": "Makes sense."
+
+Each is closed as its own way out closes it: a menu runs what it runs on
+exit, and an editor is left without saving, so a report half typed into
+`bug` is not filed. Nobody is told: the connection has gone. While
+another window of the account is still in the sleeve, what is open stays
+open. The last connection leaves by a window that closes or drops, by
+`quit`, and by staff's `ooc`.
 
 **A connection that joins** a sleeve its account is already in (a second
 window: by logging in, by staff's `ic` from out of character, or as the other

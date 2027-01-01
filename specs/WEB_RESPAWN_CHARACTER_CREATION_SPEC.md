@@ -173,7 +173,7 @@ A character made on the web (first-time or respawn) must not stand in the world 
 4. The character appears in the game world. On this first puppet `Character.at_post_puppet` sees `decant_announce_pending`, plays the decant scene to the room and shows the player the sleeve-policy card; later logins show "{actor} stirs as consciousness returns." (a second connection that joins a sleeve already awake shows nothing to the room: `NEW_PLAYER_EXPERIENCE_SPEC.md` §5)
 
 ### Later sessions
-- **Quit**: `Character.at_post_unpuppet` posts an in-fiction exit line to the room, stands the body up, stores `prelogout_location` and sets location to None.
+- **Quit**: `Character.at_post_unpuppet` closes a menu, an editor or a pager left open on the body (#4020), posts an in-fiction exit line to the room, stands the body up, stores `prelogout_location` and sets location to None.
 - **Login**: the character is restored from the None location by `at_pre_puppet`, as above.
 
 ### NPCs and player characters

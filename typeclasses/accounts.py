@@ -178,6 +178,49 @@ def characters_listed(account) -> list:
             if body]
 
 
+def close_what_is_open_on(obj) -> None:
+    """
+    Close a menu, an editor and a pager that are open on *obj*.
+
+    Evennia keeps each on the object that opened it (`ndb._evmenu`,
+    `ndb._eveditor`, `ndb._more`), with a command set that takes the
+    lines typed there, and closes none of them when the connection that
+    opened it goes. The game opens them on the character: `describe`,
+    `operate` and the mixing at a bar (menus), `bug` (a menu, then an
+    editor), a long `help` (a pager). Left open on a body nobody is in,
+    one takes the first line typed by whoever wakes in it next.
+
+    Closed here:
+
+    - when the last connection leaves a body
+      (`Character.at_post_unpuppet`, #4020);
+    - when a sleeve's own account takes it from another account, or
+      finds another account's name left on it (`Account._take_back`,
+      #4011).
+
+    Each is closed as its own way out closes it: a menu runs what it
+    runs on exit, and an editor is left without saving, so a report
+    half typed into `bug` is not filed. One that fails to close is
+    logged and the others are still closed.
+
+    Not found here: an editor opened as persistent, after a reload.
+    Evennia then keeps it as stored attributes and a stored command
+    set, and rebuilds it at the next line typed. The game opens none.
+    """
+    for name, close in (("_evmenu", lambda menu: menu.close_menu()),
+                        ("_eveditor", lambda editor: editor.quit()),
+                        ("_more", lambda pager: pager.page_quit(quiet=True))):
+        thing = obj.nattributes.get(name)
+        if thing is None:
+            continue
+        try:
+            close(thing)
+        except Exception:  # noqa: BLE001 — what it was doing is not ours to finish
+            logger.log_trace(
+                f"{name} left open on #{obj.id} could not be closed "
+                f"(#4011, #4020).")
+
+
 #: What an account reads when it is put out of a sleeve because the
 #: account the sleeve belongs to has woken in it (#4011). In practice
 #: that is staff: they pass every sleeve's lock, and a player is in a
@@ -677,7 +720,7 @@ class Account(DefaultAccount):
             if mine:
                 obj.account = self
             else:
-                self._close_what_is_open_on(obj)
+                close_what_is_open_on(obj)
                 del obj.account
             super().puppet_object(session, obj)
             return
@@ -685,7 +728,7 @@ class Account(DefaultAccount):
         if where_it_stands:
             obj.ndb.changing_hands = True
         try:
-            self._close_what_is_open_on(obj)
+            close_what_is_open_on(obj)
             for leaving in theirs:
                 leaving.account.msg(
                     MSG_SLEEVE_TAKEN_BACK.format(name=obj.key),
@@ -720,29 +763,6 @@ class Account(DefaultAccount):
                     logger.log_trace(
                         f"The out-of-character screen could not be shown "
                         f"to account #{left.account.id} (#4011).")
-
-    @staticmethod
-    def _close_what_is_open_on(obj):
-        """Close a menu, an editor and a pager that are open on *obj*.
-        Evennia keeps each on the object that opened it (`ndb._evmenu`,
-        `ndb._eveditor`, `ndb._more`), with a command set that takes
-        lines typed there.
-
-        Not found here: an editor opened as persistent, after a reload.
-        Evennia then keeps it as stored attributes and a stored command
-        set, and rebuilds it at the next line typed."""
-        for name, close in (("_evmenu", lambda menu: menu.close_menu()),
-                            ("_eveditor", lambda editor: editor.quit()),
-                            ("_more", lambda pager: pager.page_quit(quiet=True))):
-            thing = obj.nattributes.get(name)
-            if thing is None:
-                continue
-            try:
-                close(thing)
-            except Exception:  # noqa: BLE001 — what it was doing is not ours to finish
-                logger.log_trace(
-                    f"Closing {name} on #{obj.id} at a hand-over failed "
-                    f"(#4011).")
 
     def at_look(self, target=None, session=None, **kwargs):
         """

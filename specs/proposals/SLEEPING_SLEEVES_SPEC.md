@@ -9,7 +9,9 @@ dependencies written down rather than only in conversation.
 ## Logout today
 
 `Character.at_post_unpuppet` (`typeclasses/characters.py`) is the single
-switch point. When the last session leaves, it does three things in order:
+switch point. When the last session leaves, it first closes a menu, an
+editor or a pager left open on the body (#4020), and then does three
+things in order:
 
 1. It shows the vacant-sleeve line ("the vacant sleeve is quietly gone") to
    the room, but only to observers who can see the character. A hidden
