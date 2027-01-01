@@ -1,12 +1,12 @@
 """What is open on a sleeve closes when its last connection leaves (#4020).
 
-Evennia keeps a menu, a line editor and a pager on the object that opened
-it (`ndb._evmenu`, `ndb._eveditor`, `ndb._more`), each with a command set
-that takes the lines typed there, and closes none of them when the
-connection that opened it goes. The game opens them on the character:
-`describe`, `operate`, the mixing at a bar, `bug`, a long `help`. One left
-open stayed on the body until the Server next restarted, and took the
-first line of whoever woke in the body next.
+Evennia keeps a menu, a line editor, a pager and a question that waits for
+one line on the object that opened it, each with a command set that takes
+the lines typed there, and closes none of them when the connection that
+opened it goes. The game opens them on the character: `describe`,
+`operate`, the mixing at a bar, `bug`, a long `help`. One left open stayed
+on the body until the Server next restarted, and took the first line of
+whoever woke in the body next.
 
 Owner, 2027-01-01, shown three cases, each with what happened then and a
 recommendation:
@@ -37,14 +37,22 @@ the message back to the Portal). `EvenniaTest` stands a Mock in for that
 `disconnect` and for the handler's `data_out`; the first is called here on
 the class, the second is where what each connection is sent can be read.
 A line is typed the way a client's line arrives (`data_in`).
+
+Nothing here touches the network: what files a `bug` report is a Mock in
+every test that opens one, because the real one files issues on this
+repository.
 """
 from unittest import mock
 
 import evennia
+from django.test import override_settings
 from evennia import create_object
 from evennia.utils import evmore
-from evennia.utils.eveditor import EvEditor, EvEditorCmdSet
-from evennia.utils.evmenu import EvMenu, EvMenuCmdSet
+from evennia.utils.eveditor import (
+    EvEditor, EvEditorCmdSet, SaveYesNoCmdSet)
+from evennia.utils.evmenu import (
+    EvMenu, EvMenuCmdSet, InputCmdSet, YesNoQuestionCmdSet, ask_yes_no,
+    get_input)
 from evennia.utils.test_resources import EvenniaTest
 
 from commands.CmdCharacter import _show_describe_menu
@@ -55,6 +63,29 @@ from world.insurance import void_policy
 SLEEVE = "Ottilie Brandt I"
 # The last row of the first screen of `describe`.
 DESCRIBE_MENU = "|WExit|n"
+# What `inventory` answers a sleeve that has nothing (CmdInventory).
+NOTHING_CARRIED = "You aren't carrying, holding, or wearing anything."
+# Every command set of Evennia's that takes the lines typed on an object,
+# and every value it keeps such a thing under.
+TAKING_LINES = (EvMenuCmdSet, EvEditorCmdSet, SaveYesNoCmdSet,
+                evmore.CmdSetMore, InputCmdSet, YesNoQuestionCmdSet)
+KEPT_UNDER = ("_evmenu", "_eveditor", "_more", "_getinput",
+              "_yes_no_question")
+EDITOR_STORED = ("_eveditor_buffer_temp", "_eveditor_saved",
+                 "_eveditor_unsaved", "_eveditor_indent")
+
+
+def _stored_editor_load(caller):
+    return ""
+
+
+def _stored_editor_save(caller, buffer):
+    caller.db.saved_by_the_test_editor = buffer
+    return True
+
+
+def _stored_editor_quit(caller):
+    return None
 
 
 class _Windows(EvenniaTest):
@@ -134,56 +165,61 @@ class _Windows(EvenniaTest):
                 if call.args and call.args[0] is session
                 and call.kwargs.get("text") is not None]
 
-    def menu_is_open(self, body=None):
+    def what_is_open(self, body=None):
+        """The names of what is open on *body*: the values Evennia keeps
+        such things under, and its command sets that take lines."""
         body = body or self.sleeve
-        return (body.ndb._evmenu is not None
-                and body.cmdset.has(EvMenuCmdSet))
+        return ([name for name in KEPT_UNDER
+                 if body.nattributes.get(name) is not None]
+                + [kind.__name__ for kind in TAKING_LINES
+                   if body.cmdset.has(kind)])
 
-    def nothing_is_open(self, body=None):
-        body = body or self.sleeve
-        return (body.ndb._evmenu is None and body.ndb._eveditor is None
-                and body.ndb._more is None
-                and not body.cmdset.has(EvMenuCmdSet)
-                and not body.cmdset.has(EvEditorCmdSet)
-                and not body.cmdset.has(evmore.CmdSetMore))
+    def assertNothingOpen(self, body=None):
+        self.assertEqual(self.what_is_open(body), [])
+
+    def a_first_line_answered_as_a_command(self, session):
+        """The player's first line after a login is `inventory`, and the
+        answer is that command's own. Returns it."""
+        answer = self.types(session, "inventory")
+        self.assertEqual(answer, [NOTHING_CARRIED])
+        return answer
 
 
 class APlayersOwnDescribe(_Windows):
     """Case 2."""
 
-    def test_control_while_they_are_connected_it_takes_their_lines(self):
+    def with_describe_open(self):
         session = self.player_in_the_sleeve()
         _show_describe_menu(self.sleeve)
-        self.assertTrue(self.menu_is_open())
+        self.assertEqual(self.what_is_open(), ["_evmenu", "EvMenuCmdSet"])
+        return session
+
+    def test_control_while_they_are_connected_it_takes_their_lines(self):
+        session = self.with_describe_open()
         answer = self.types(session, "inventory")
         self.assertTrue(any(DESCRIBE_MENU in text for text in answer), answer)
+        self.assertNotIn(NOTHING_CARRIED, answer)
+
+    def test_control_with_nothing_open_a_line_is_a_command(self):
+        self.a_first_line_answered_as_a_command(self.player_in_the_sleeve())
 
     def test_it_is_closed_when_their_window_closes(self):
-        session = self.player_in_the_sleeve()
-        _show_describe_menu(self.sleeve)
+        session = self.with_describe_open()
         self.assertIsNotNone(self.sleeve.ndb._longdesc_slots)
         self.window_closes(session)
-        self.assertTrue(self.nothing_is_open())
+        self.assertNothingOpen()
         # The menu's own way out ran: it tidies what it kept.
         self.assertIsNone(self.sleeve.ndb._longdesc_slots)
 
     def test_at_their_next_login_their_first_line_is_a_command(self):
-        self.window_closes(self._with_describe_open())
+        self.window_closes(self.with_describe_open())
         session = self.player_in_the_sleeve(sessid=81)
-        self.assertTrue(self.nothing_is_open())
-        answer = self.types(session, "inventory")
-        self.assertTrue(answer, "harness: the line was answered by nothing")
-        self.assertFalse(any(DESCRIBE_MENU in text for text in answer),
-                         answer)
-
-    def _with_describe_open(self):
-        session = self.player_in_the_sleeve()
-        _show_describe_menu(self.sleeve)
-        self.assertTrue(self.menu_is_open())
-        return session
+        self.assertNothingOpen()
+        answer = self.a_first_line_answered_as_a_command(session)
+        self.assertFalse(any(DESCRIBE_MENU in text for text in answer))
 
     def test_the_body_still_leaves_the_grid(self):
-        session = self._with_describe_open()
+        session = self.with_describe_open()
         self.room_told.reset_mock()              # it was told of the waking
         self.window_closes(session)
         self.assertIsNone(self.sleeve.location)
@@ -195,40 +231,50 @@ class APlayersOwnDescribe(_Windows):
 class StaffInAPlayersSleeve(_Windows):
     """Case 1."""
 
-    def staff_step_in_and_open_describe(self):
+    def staff_step_in(self):
         window = self.log_in(self.staff, sessid=90)
         self.staff.puppet_object(window, self.sleeve)
         self.assertEqual(window.puppet, self.sleeve,
                          "harness: staff did not get into the body")
+        return window
+
+    def staff_step_in_and_open_describe(self):
+        window = self.staff_step_in()
         _show_describe_menu(self.sleeve)
-        self.assertTrue(self.menu_is_open())
+        self.assertEqual(self.what_is_open(), ["_evmenu", "EvMenuCmdSet"])
         return window
 
     def test_the_menu_is_closed_when_staffs_window_closes(self):
         self.window_closes(self.staff_step_in_and_open_describe())
-        self.assertTrue(self.nothing_is_open())
+        self.assertNothingOpen()
         self.assertIsNone(self.sleeve.account)
 
     def test_the_player_then_wakes_with_nothing_open(self):
         self.window_closes(self.staff_step_in_and_open_describe())
         session = self.player_in_the_sleeve()
-        self.assertTrue(self.nothing_is_open())
-        answer = self.types(session, "inventory")
-        self.assertTrue(answer, "harness: the line was answered by nothing")
-        self.assertFalse(any(DESCRIBE_MENU in text for text in answer),
-                         answer)
+        self.assertNothingOpen()
+        self.a_first_line_answered_as_a_command(session)
 
     def test_stepping_out_with_a_command_closes_it_too(self):
         """`ooc` is one more way for the last connection to leave. A
         menu takes the line, so this is a pager: its commands give way
         to any other."""
-        window = self.log_in(self.staff, sessid=90)
-        self.staff.puppet_object(window, self.sleeve)
+        window = self.staff_step_in()
         evmore.msg(self.sleeve, "a line\n" * 200, session=window,
                    justify_kwargs=False)
-        self.assertIsNotNone(self.sleeve.ndb._more)
+        self.assertEqual(self.what_is_open(), ["_more", "CmdSetMore"])
         self.staff.unpuppet_object(window)
-        self.assertTrue(self.nothing_is_open())
+        self.assertNothingOpen()
+
+    def test_stepping_into_another_body_closes_it_too(self):
+        window = self.staff_step_in()
+        evmore.msg(self.sleeve, "a line\n" * 200, session=window,
+                   justify_kwargs=False)
+        other = create_object(Character, key="Wilhelmina Brandt I",
+                              location=self.room1)
+        self.staff.puppet_object(window, other)
+        self.assertEqual(window.puppet, other)
+        self.assertNothingOpen()
 
 
 class AnotherWindowStillInTheBody(_Windows):
@@ -238,49 +284,92 @@ class AnotherWindowStillInTheBody(_Windows):
         second = self.player_in_the_sleeve(sessid=81)
         _show_describe_menu(self.sleeve)
         self.window_closes(first)
-        self.assertTrue(self.menu_is_open())
+        self.assertEqual(self.what_is_open(), ["_evmenu", "EvMenuCmdSet"])
         self.assertEqual(self.sleeve.location, self.room1)
         self.window_closes(second)
-        self.assertTrue(self.nothing_is_open())
+        self.assertNothingOpen()
 
 
-class AReportHalfTyped(_Windows):
-    """Case 3. `bug` ends its menu and opens an editor that is not
-    persistent; this opens one the same way."""
+@override_settings(GITHUB_TOKEN="not-a-token", GITHUB_REPO="nobody/nothing")
+class ABugReportHalfTyped(_Windows):
+    """Case 3, through the game's own `bug`: its title, its category,
+    then its editor."""
+
+    TEXT = "The door to the pump room will not open from the east side."
 
     def setUp(self):
         super().setUp()
-        self.saved, self.quit = [], []
+        filing = mock.patch("commands.CmdBug.CmdBug.create_github_issue")
+        calling = mock.patch("commands.CmdBug._run_github_call")
+        self.filed, self.called = filing.start(), calling.start()
+        self.addCleanup(filing.stop)
+        self.addCleanup(calling.stop)
 
-    def an_editor_with_text_in_it(self):
+    def typing_a_report(self):
         session = self.player_in_the_sleeve()
-        EvEditor(self.sleeve, loadfunc=lambda caller: "",
-                 savefunc=lambda caller, buffer: self.saved.append(buffer),
-                 quitfunc=lambda caller: self.quit.append(caller),
-                 key="bug_report_editor", persistent=False)
-        self.types(session, "The door to the pump room will not open")
-        editor = self.sleeve.ndb._eveditor
-        self.assertIn("pump room", editor.get_buffer(),
-                      "harness: the line did not go into the editor")
-        self.assertTrue(self.sleeve.cmdset.has(EvEditorCmdSet))
+        self.types(session, "bug")
+        self.assertEqual(self.what_is_open(), ["_evmenu", "EvMenuCmdSet"],
+                         "harness: `bug` did not open its menu")
+        self.types(session, "The pump room door is stuck")
+        self.types(session, "7")
+        self.assertEqual(self.what_is_open(),
+                         ["_eveditor", "EvEditorCmdSet"],
+                         "harness: `bug` did not reach its editor")
+        self.types(session, self.TEXT)
+        self.assertIn("pump room", self.sleeve.ndb._eveditor.get_buffer())
         return session
 
+    def assertNotFiled(self):
+        self.assertEqual(self.filed.call_count, 0)
+        self.assertEqual(self.called.call_count, 0)
+
+    def test_control_saving_is_what_files_it(self):
+        session = self.typing_a_report()
+        self.types(session, ":w")
+        self.assertEqual(self.called.call_count, 1)
+
     def test_the_editor_is_closed_when_their_window_closes(self):
-        self.window_closes(self.an_editor_with_text_in_it())
-        self.assertTrue(self.nothing_is_open())
-        self.assertEqual(self.quit, [self.sleeve])
+        self.window_closes(self.typing_a_report())
+        self.assertNothingOpen()
+        self.assertNotFiled()
 
-    def test_what_was_typed_is_not_saved(self):
-        """Saving is what files a `bug` report."""
-        self.window_closes(self.an_editor_with_text_in_it())
-        self.assertEqual(self.saved, [])
-
-    def test_at_their_next_login_their_first_line_is_not_added_to_it(self):
-        self.window_closes(self.an_editor_with_text_in_it())
+    def test_at_their_next_login_their_first_line_is_a_command(self):
+        self.window_closes(self.typing_a_report())
         session = self.player_in_the_sleeve(sessid=81)
+        self.a_first_line_answered_as_a_command(session)
+        self.assertNotFiled()
+
+    def left_at_the_question_whether_to_save(self):
+        session = self.typing_a_report()
+        self.types(session, ":q")
+        self.assertEqual(
+            self.what_is_open(),
+            ["_eveditor", "EvEditorCmdSet", "SaveYesNoCmdSet"],
+            "harness: the editor did not ask whether to save")
+        return session
+
+    def test_control_at_that_question_any_line_but_no_files_it(self):
+        session = self.left_at_the_question_whether_to_save()
         self.types(session, "inventory")
-        self.assertTrue(self.nothing_is_open())
-        self.assertEqual(self.saved, [])
+        self.assertEqual(self.called.call_count, 1)
+
+    def test_left_at_that_question_it_is_closed_and_not_filed(self):
+        self.window_closes(self.left_at_the_question_whether_to_save())
+        self.assertNothingOpen()
+        self.assertNotFiled()
+
+    def test_left_at_that_question_the_next_first_line_files_nothing(self):
+        self.window_closes(self.left_at_the_question_whether_to_save())
+        session = self.player_in_the_sleeve(sessid=81)
+        self.a_first_line_answered_as_a_command(session)
+        self.assertNotFiled()
+
+    def test_left_at_the_title_it_is_closed_too(self):
+        session = self.player_in_the_sleeve()
+        self.types(session, "bug")
+        self.window_closes(session)
+        self.assertNothingOpen()
+        self.assertNotFiled()
 
 
 class APager(_Windows):
@@ -289,10 +378,117 @@ class APager(_Windows):
         session = self.player_in_the_sleeve()
         evmore.msg(self.sleeve, "a line\n" * 200, session=session,
                    justify_kwargs=False)
-        self.assertIsNotNone(self.sleeve.ndb._more)
-        self.assertTrue(self.sleeve.cmdset.has(evmore.CmdSetMore))
+        self.assertEqual(self.what_is_open(), ["_more", "CmdSetMore"])
         self.window_closes(session)
-        self.assertTrue(self.nothing_is_open())
+        self.assertNothingOpen()
+
+
+class AQuestionThatWaitsForOneLine(_Windows):
+    """Not among the owner's cases: on a body only stock commands that
+    staff have ask one. It is open on the body all the same."""
+
+    def setUp(self):
+        super().setUp()
+        self.answers = []
+
+    def test_what_a_command_asks_is_dropped_unanswered(self):
+        session = self.player_in_the_sleeve()
+        get_input(self.sleeve, "Are you sure?",
+                  lambda caller, prompt, answer: self.answers.append(answer),
+                  session=session)
+        self.assertEqual(self.what_is_open(), ["_getinput", "InputCmdSet"])
+        self.window_closes(session)
+        self.assertNothingOpen()
+        self.a_first_line_answered_as_a_command(
+            self.player_in_the_sleeve(sessid=81))
+        self.assertEqual(self.answers, [])
+
+    def test_control_while_they_are_connected_it_takes_their_line(self):
+        session = self.player_in_the_sleeve()
+        get_input(self.sleeve, "Are you sure?",
+                  lambda caller, prompt, answer: self.answers.append(answer),
+                  session=session)
+        self.types(session, "inventory")
+        self.assertEqual(self.answers, ["inventory"])
+
+    def test_a_question_asked_inside_another_goes_with_it(self):
+        """Evennia puts a command set on the body for each, and takes
+        every one of a kind off in one removal."""
+        session = self.player_in_the_sleeve()
+        for prompt in ("Are you sure?", "Quite sure?"):
+            get_input(self.sleeve, prompt,
+                      lambda caller, prompt, answer: self.answers.append(answer),
+                      session=session)
+        self.assertEqual(
+            len([kind for kind in self.sleeve.cmdset.cmdset_stack
+                 if isinstance(kind, InputCmdSet)]), 2,
+            "harness: one command set for the two questions")
+        self.window_closes(session)
+        self.assertNothingOpen()
+
+    def test_a_yes_or_no_is_dropped_unanswered(self):
+        session = self.player_in_the_sleeve()
+        ask_yes_no(self.sleeve, "Destroy it?",
+                   yes_action=lambda caller, *a, **k: self.answers.append("yes"),
+                   no_action=lambda caller, *a, **k: self.answers.append("no"),
+                   default="Y", session=session)
+        self.assertEqual(self.what_is_open(),
+                         ["_yes_no_question", "YesNoQuestionCmdSet"])
+        self.window_closes(session)
+        self.assertNothingOpen()
+        self.a_first_line_answered_as_a_command(
+            self.player_in_the_sleeve(sessid=81))
+        self.assertEqual(self.answers, [])
+
+
+class AnEditorKeptAcrossARestart(_Windows):
+    """Stock `desc/edit`, `py/edit` and `sethelp/edit`, which staff have,
+    open their editor as persistent: Evennia stores it on the object and
+    rebuilds it at the next line typed after a reload."""
+
+    def a_stored_editor(self, session):
+        EvEditor(self.sleeve, loadfunc=_stored_editor_load,
+                 savefunc=_stored_editor_save, quitfunc=_stored_editor_quit,
+                 key="a stored editor", persistent=True)
+        self.types(session, "Half a description")
+        self.assertTrue(self.sleeve.attributes.has("_eveditor_saved"),
+                        "harness: the editor was not stored")
+
+    def as_after_a_reload(self):
+        """A reload clears what is kept in memory and keeps what is
+        stored: the values, and the command set."""
+        self.sleeve.nattributes.remove("_eveditor")
+        self.assertEqual(self.what_is_open(), ["EvEditorCmdSet"])
+
+    def stored(self):
+        return [name for name in EDITOR_STORED
+                if self.sleeve.attributes.has(name)]
+
+    def test_control_after_a_reload_the_next_line_goes_into_it(self):
+        session = self.player_in_the_sleeve()
+        self.a_stored_editor(session)
+        self.as_after_a_reload()
+        self.types(session, "and the other half")
+        self.assertIn("and the other half",
+                      self.sleeve.ndb._eveditor.get_buffer())
+
+    def test_one_that_is_open_is_closed_with_what_was_stored(self):
+        session = self.player_in_the_sleeve()
+        self.a_stored_editor(session)
+        self.window_closes(session)
+        self.assertNothingOpen()
+        self.assertEqual(self.stored(), [])
+
+    def test_after_a_reload_it_is_closed_with_what_was_stored(self):
+        session = self.player_in_the_sleeve()
+        self.a_stored_editor(session)
+        self.as_after_a_reload()
+        self.window_closes(session)
+        self.assertNothingOpen()
+        self.assertEqual(self.stored(), [])
+        self.a_first_line_answered_as_a_command(
+            self.player_in_the_sleeve(sessid=81))
+        self.assertIsNone(self.sleeve.db.saved_by_the_test_editor)
 
 
 class HowEachIsClosed(_Windows):
@@ -312,7 +508,7 @@ class HowEachIsClosed(_Windows):
 
         EvMenu(self.sleeve, {"step": step}, startnode="step",
                session=session, cmd_on_exit=on_exit)
-        self.assertTrue(self.menu_is_open())
+        self.assertEqual(self.what_is_open(), ["_evmenu", "EvMenuCmdSet"])
 
     def test_a_menu_runs_what_it_runs_on_its_way_out(self):
         """`operate` and the mixing at a bar tidy up there as `describe`
@@ -323,7 +519,18 @@ class HowEachIsClosed(_Windows):
         self.window_closes(session)
         self.assertEqual(ran, [self.sleeve])
 
-    def test_one_that_fails_to_close_is_logged_and_the_rest_still_close(self):
+    def test_an_editor_runs_its_way_out_and_does_not_save(self):
+        saved, left = [], []
+        session = self.player_in_the_sleeve()
+        EvEditor(self.sleeve, loadfunc=lambda caller: "",
+                 savefunc=lambda caller, buffer: saved.append(buffer),
+                 quitfunc=lambda caller: left.append(caller),
+                 persistent=False)
+        self.types(session, "Half a line")
+        self.window_closes(session)
+        self.assertEqual((saved, left), ([], [self.sleeve]))
+
+    def test_one_that_fails_to_close_is_logged_and_still_taken_off(self):
         session = self.player_in_the_sleeve()
         self.a_menu(session)
         EvEditor(self.sleeve, loadfunc=lambda caller: "",
@@ -334,9 +541,23 @@ class HowEachIsClosed(_Windows):
                 mock.patch("evennia.utils.logger.log_trace") as logged:
             self.window_closes(session)
         self.assertEqual(self.not_closed(logged), ["_evmenu"])
-        self.assertIsNone(self.sleeve.ndb._eveditor)
-        self.assertFalse(self.sleeve.cmdset.has(EvEditorCmdSet))
+        # The menu that would not close takes no more lines, and the
+        # editor was closed.
+        self.assertNothingOpen()
         # The leaving went on: the body is off the grid.
+        self.assertIsNone(self.sleeve.location)
+        self.assertEqual(self.sleeve.db.prelogout_location, self.room1)
+
+    def test_a_failure_in_taking_them_off_does_not_stop_the_leaving(self):
+        session = self.player_in_the_sleeve()
+        self.a_menu(session)
+        with mock.patch.object(type(self.sleeve.cmdset), "has",
+                               side_effect=RuntimeError("it failed")), \
+                mock.patch("evennia.utils.logger.log_trace") as logged:
+            self.window_closes(session)
+        self.assertTrue(any(
+            call.args and "could not all be taken off" in call.args[0]
+            for call in logged.call_args_list), logged.call_args_list)
         self.assertIsNone(self.sleeve.location)
         self.assertEqual(self.sleeve.db.prelogout_location, self.room1)
 
@@ -345,14 +566,15 @@ class HowEachIsClosed(_Windows):
         self.a_menu(session)
         self.sleeve.location = None
         self.window_closes(session)
-        self.assertTrue(self.nothing_is_open())
+        self.assertNothingOpen()
 
     def test_with_nothing_open_nothing_is_done(self):
         session = self.player_in_the_sleeve()
+        before = list(self.sleeve.cmdset.cmdset_stack)
         with mock.patch("evennia.utils.logger.log_trace") as logged:
             self.window_closes(session)
         self.assertEqual(self.not_closed(logged), [])
-        self.assertTrue(self.nothing_is_open())
+        self.assertEqual(list(self.sleeve.cmdset.cmdset_stack), before)
         self.assertIsNone(self.sleeve.location)
 
 
@@ -360,7 +582,7 @@ class TheFunctionItself(_Windows):
     """`close_what_is_open_on`, which a sleeve's own account taking it
     back calls too (#4011)."""
 
-    def test_it_closes_all_three(self):
+    def test_it_closes_every_kind_at_once(self):
         session = self.player_in_the_sleeve()
         _show_describe_menu(self.sleeve)
         EvEditor(self.sleeve, loadfunc=lambda caller: "",
@@ -368,14 +590,25 @@ class TheFunctionItself(_Windows):
                  quitfunc=lambda caller: None, persistent=False)
         evmore.msg(self.sleeve, "a line\n" * 200, session=session,
                    justify_kwargs=False)
-        self.assertFalse(self.nothing_is_open())
+        get_input(self.sleeve, "Are you sure?",
+                  lambda caller, prompt, answer: None, session=session)
+        ask_yes_no(self.sleeve, "Destroy it?", yes_action="look",
+                   no_action="look", session=session)
+        self.sleeve.cmdset.add(SaveYesNoCmdSet)
+        self.assertEqual(
+            self.what_is_open(),
+            list(KEPT_UNDER) + [kind.__name__ for kind in TAKING_LINES])
         close_what_is_open_on(self.sleeve)
-        self.assertTrue(self.nothing_is_open())
+        self.assertNothingOpen()
         # The connection is untouched: closing is not leaving.
         self.assertEqual(session.puppet, self.sleeve)
         self.assertEqual(self.sleeve.location, self.room1)
 
-    def test_control_a_body_with_a_menu_open_is_not_one_with_nothing_open(self):
-        self.player_in_the_sleeve()
+    def test_the_commands_a_body_has_of_its_own_are_left(self):
+        session = self.player_in_the_sleeve()
+        before = list(self.sleeve.cmdset.cmdset_stack)
+        self.assertTrue(before, "harness: the body has no command set")
         _show_describe_menu(self.sleeve)
-        self.assertFalse(self.nothing_is_open())
+        close_what_is_open_on(self.sleeve)
+        self.assertEqual(list(self.sleeve.cmdset.cmdset_stack), before)
+        self.a_first_line_answered_as_a_command(session)
