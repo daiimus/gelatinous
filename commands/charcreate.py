@@ -1307,11 +1307,11 @@ def _may_step_out_of_character(account: Any) -> bool:
     """
     Whether *account* has an `ooc` command that it may use.
 
-    An account that has not cannot be out of character on purpose, so
-    when it is found there after a restart it was left there
-    (`place_connections_after_a_restart`). Asked of the command itself,
-    in the account's own command set, and not of a rank: who has `ooc`
-    is decided where the command's lock is (#4000).
+    An account that has goes out of character, and back in, when it
+    chooses (`ooc`, `ic`). An account that has not has no command for
+    either. Asked of the command itself, in the account's own command
+    set, and not of a rank: who has `ooc` is decided where the command's
+    lock is (#4000).
     """
     commands = account.cmdset.current
     command = commands.get("ooc") if commands is not None else None
@@ -1344,28 +1344,35 @@ def place_connections_after_a_restart() -> tuple:
     but situation 3 should never occur, no?" (Situation 3 was an account
     with two living sleeves, #4005.)
 
-    What is done, for each connected account of the game's own kind
-    that has no menu:
+    **Who is placed.** A connected account of the game's own kind that
+    has no menu, has a connection in no body, and has no `ooc` command
+    it may use (`_may_step_out_of_character`). Such an account has no
+    command to get itself back in, so the game does it:
 
-    - **no living sleeve:** the character menu is opened as a login
+    - with no living sleeve, the character menu is opened as a login
       opens it (`Account.open_character_menu`): the respawn choice when
-      a respawn is owed, the first-character menu otherwise, from its
-      first screen. What was answered before the restart is gone: it
-      was in memory too. Not when one of the account's connections is
-      in a body (staff in an NPC's, with no sleeve of their own);
-    - **a living sleeve, and connections in no body:** if the account
-      may step out of character (`_may_step_out_of_character`) it is
-      left where it is: it may be there on purpose. Otherwise each of
-      those connections is woken in the sleeve a login would wake it in
-      (`Account.sleeve_to_wake`). That is the player whose menu sat
-      open while they made their sleeve on the website (#3986) when the
-      restart came: the menu that would have woken them at their next
-      line is gone. Not one of the owner's four cases; it is the same
-      stranding, and a login does the same.
+      a respawn is owed (with three sleeves newly rolled), the
+      first-character menu otherwise, from its first screen. What was
+      answered before the restart is gone: it was in memory too. Not
+      when one of the account's connections is in a body;
+    - with a living sleeve, each of its connections that is in no body
+      is woken in the sleeve a login would wake it in
+      (`Account.sleeve_to_wake`). One that cannot be woken is told to
+      reconnect (`MSG_RECONNECT_TO_WAKE`), and the others are still
+      tried, as at the end of the menu (#4004). This second case was
+      not one of the owner's four. It is the same stranding: the player
+      had the menu open and made their sleeve on the website (#3986),
+      and the restart took the menu that would have woken them at
+      their next line; or they had typed `ooc` before it became a staff
+      command.
 
-    Today every account has stock `ooc`, so every account with a living
-    sleeve is left where it is. Once `ooc` is a staff command (#4000)
-    that is true of staff only.
+    **Who is left as they are.** An account that may use `ooc`: it may
+    be out of character because it chose to be, and it has `ic`. With
+    no living sleeve too: staff with no sleeve of their own are not put
+    at the character menu by a restart. While `ooc` is open to every
+    account, as stock Evennia has it, that is every account, and this
+    places nobody; where `ooc` is staff's (#4000), players are placed
+    and staff are left.
 
     Each account is asked under its decant lock (`decanting`), as a
     login is: the website may be building its sleeve at that moment. A
@@ -1373,12 +1380,17 @@ def place_connections_after_a_restart() -> tuple:
 
     Called once the connections that were open are attached again
     (`at_server_start` in server/conf/at_server_startstop.py), after
-    every kind of start that keeps them: a reload, a reset, and a Server
-    that stopped and was started again under a Portal that stayed up.
+    every start of the Server.
 
-    Not covered: a connection that Evennia has put back in a body it
-    should not be in, because that changed while the Server was
-    stopping (#4015).
+    **What it can rely on.** After a reload or a reset Evennia puts
+    each connection back in the body it was in: the Server hands the
+    Portal that record as it stops. After any other start under a
+    Portal that stayed up (the Server died, or was stopped alone) the
+    Portal's record is as old as the last reload: a connection can come
+    back in no body though it was playing, or in a body it has left
+    since. The first is placed here like any other. The second is not
+    looked for: a connection Evennia has put back in a body it should
+    not be in, an archived sleeve among them, is left there (#4015).
     """
     import evennia
     from evennia.utils import logger
@@ -1397,7 +1409,7 @@ def place_connections_after_a_restart() -> tuple:
                 continue
             connections = list(account.sessions.all())
             in_no_body = [s for s in connections if not s.puppet]
-            if not in_no_body:
+            if not in_no_body or _may_step_out_of_character(account):
                 continue
             with decanting(account):
                 living, archived = account._sleeves_split()
@@ -1408,12 +1420,19 @@ def place_connections_after_a_restart() -> tuple:
                     menu = account.ndb._evmenu
                     if menu is not None and menu.nodetext:
                         opened += 1
-                elif not _may_step_out_of_character(account):
-                    sleeve = account.sleeve_to_wake(living)
-                    for connection in in_no_body:
+                    continue
+                sleeve = account.sleeve_to_wake(living)
+                for connection in in_no_body:
+                    try:
                         account.puppet_object(connection, sleeve)
-                        if account.get_puppet(connection) == sleeve:
-                            woken += 1
+                    except Exception:  # noqa: BLE001 — the other windows are still tried
+                        logger.log_trace(
+                            f"A connection of account #{account.id} was "
+                            f"not woken after the restart (#4012).")
+                    if account.get_puppet(connection) == sleeve:
+                        woken += 1
+                    else:
+                        account.msg(MSG_RECONNECT_TO_WAKE, session=connection)
         except Exception:  # noqa: BLE001 — one account must not stop the rest
             logger.log_trace(
                 f"Account #{account.id} was not placed after the restart "
@@ -1421,9 +1440,6 @@ def place_connections_after_a_restart() -> tuple:
     return opened, woken
 
 
-# =============================================================================
-# RESPAWN MENU NODES
-# =============================================================================
 # =============================================================================
 # RESPAWN MENU NODES
 # =============================================================================

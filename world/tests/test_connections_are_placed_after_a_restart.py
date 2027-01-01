@@ -1,5 +1,5 @@
-"""Connections a restart left out of character are placed as a login
-would place them (#4012).
+"""Connections a restart left out of character, with no command to get
+back in, are placed as a login would place them (#4012).
 
 The character menu lives in memory: EvMenu keeps itself in the account's
 `ndb` and its commands in a command set that is not persistent, and what
@@ -19,18 +19,24 @@ recommmendation is fine but situation 3 should never occur, no?"
 (Situation 3 was an account with two living sleeves.)
 
 `place_connections_after_a_restart` (commands/charcreate.py) does it, for
-each connected account with no menu: with no living sleeve the character
-menu is opened; with a living sleeve, an account that may not step out
-of character on purpose is woken in it, and one that may is left where
-it is. `at_server_start` schedules it for the moment the connections are
-attached again.
+each connected account that has no menu, has a connection in no body and
+has no `ooc` command it may use: with no living sleeve the character menu
+is opened, and with one its connections are woken in it. An account that
+may use `ooc` is left as it is. `at_server_start` schedules the placing
+for the moment the connections are attached again.
+
+Who has `ooc` is set by each test, and not left to whatever the account's
+command set holds: stock Evennia gives it to everybody, and #4000 makes
+it staff's.
 
 The stage is the one test_a_menu_ends_once_the_sleeve_exists uses: a real
 account and real menus, with stand-ins for its connections and for
 `puppet_object`. A restart is stood in for by taking away what a restart
-takes away from the account. How Evennia rebuilds a connection, and that
-the scheduled call runs after it has, are not shown here: they were read
-from Evennia's source, and are to be seen in the running game.
+takes away from the account; each connection keeps the body it was in,
+which is what a reload or a reset leaves. How Evennia rebuilds a
+connection, that the scheduled call runs after it has, and a start after
+which the Portal's record is stale, are not shown here: they were read
+from Evennia's source.
 """
 import threading
 from unittest import mock
@@ -44,6 +50,8 @@ from server.conf import at_server_startstop
 from typeclasses.accounts import decant_lock
 from world.tests.test_a_menu_ends_once_the_sleeve_exists import (
     CHOICE, FIRST_NAME, WELCOME, _Stage)
+
+RECONNECT = "|yReconnect to wake in it.|n"
 
 
 def held(lock) -> bool:
@@ -60,6 +68,11 @@ def held(lock) -> bool:
     asker.start()
     asker.join()
     return answer[0]
+
+
+class StaffsOOC(CmdOOC):
+    """`ooc` as #4000 leaves it: on every account, for staff to use."""
+    locks = "cmd:perm(Builder)"
 
 
 class _Restarted(_Stage):
@@ -82,15 +95,26 @@ class _Restarted(_Stage):
         session.account = self.player
         return session
 
-    def restart(self):
+    def restart(self, ooc="staff's"):
         """What a restart leaves of a menu: nothing. The connections
-        stay."""
+        stay. Then who has `ooc` is set: "staff's" (#4000), "stock"
+        (everybody), or None for no such command at all. It is set here
+        because taking the menu's commands away rebuilds the account's
+        command set."""
         self.assertIsNotNone(self.player.ndb._evmenu,
                              "harness: there was no menu to lose")
         self.player.cmdset.remove(EvMenuCmdSet)
         self.player.ndb._evmenu = None
         charcreate._cleanup_charcreate_ndb(self.player)
         self.assertFalse(self.player.cmdset.has(EvMenuCmdSet))
+        self.ooc_is(ooc)
+
+    def ooc_is(self, whose):
+        commands = self.player.cmdset.current
+        if whose is None:
+            commands.remove("ooc")
+        else:
+            commands.add(StaffsOOC() if whose == "staff's" else CmdOOC())
 
     def place(self):
         return charcreate.place_connections_after_a_restart()
@@ -104,16 +128,29 @@ class _Restarted(_Stage):
     def sent(self, session):
         return len(self.texts_sent_to(session))
 
-    def ooc_is_staffs(self):
-        """As #4000 leaves it: `ooc` is on every account and only staff
-        may use it."""
-        class StaffsOOC(CmdOOC):
-            locks = "cmd:perm(Builder)"
 
-        self.player.cmdset.current.add(StaffsOOC())
+class WhoMayStepOutOfCharacter(_Restarted):
+    """Asked of the account's own `ooc` command."""
+
+    def may(self):
+        return charcreate._may_step_out_of_character(self.player)
+
+    def test_with_stock_ooc_everybody_may(self):
+        self.ooc_is("stock")
+        self.assertTrue(self.may())
+
+    def test_with_ooc_locked_to_staff_a_player_may_not_and_staff_may(self):
+        self.ooc_is("staff's")
+        self.assertFalse(self.may())
+        self.player.permissions.add("Builder")
+        self.assertTrue(self.may())
+
+    def test_an_account_with_no_such_command_may_not(self):
+        self.ooc_is(None)
+        self.assertFalse(self.may())
 
 
-class WithNoLivingSleeveTheMenuComesBack(_Restarted):
+class APlayerWithNoLivingSleeveGetsTheMenuBack(_Restarted):
 
     def test_the_first_character_menu(self):
         window = self.opens_the_first_character_menu()
@@ -157,13 +194,6 @@ class WithNoLivingSleeveTheMenuComesBack(_Restarted):
         self.assertEqual(self.times_shown(first, WELCOME), 2)
         self.assertEqual(self.times_shown(second, WELCOME), 2)
 
-    def test_it_is_the_same_whether_or_not_the_account_has_ooc(self):
-        window = self.opens_the_first_character_menu()
-        self.restart()
-        self.ooc_is_staffs()
-        self.assertEqual(self.place(), (1, 0))
-        self.assert_at_the_menu()
-
     def test_the_account_is_read_and_its_menu_opened_under_its_decant_lock(self):
         """As at a login: the website may be building its sleeve."""
         self.opens_the_first_character_menu()
@@ -203,46 +233,43 @@ class WithNoLivingSleeveTheMenuComesBack(_Restarted):
         self.assertFalse(menu.nodetext)
 
 
-class WithALivingSleeve(_Restarted):
+class APlayerWithALivingSleeveIsWoken(_Restarted):
     """The player had the menu open and made their sleeve on the website
     (#3986); the restart took the menu that would have woken them at
     their next line."""
 
-    def stranded(self, windows=1):
+    def stranded(self, windows=1, ooc="staff's"):
         first = self.opens_the_first_character_menu()
         rest = [self.log_in() for _ in range(windows - 1)]
-        self.restart()
+        self.restart(ooc=ooc)
         return self.made_on_the_website(), [first] + rest
 
-    def test_control_today_every_account_may_step_out_and_is_left(self):
-        """Stock `ooc` is on every account, so being out of character may
-        be on purpose."""
-        body, (window,) = self.stranded()
-        self.assertTrue(charcreate._may_step_out_of_character(self.player))
-        before = self.sent(window)
-        self.assertEqual(self.place(), (0, 0))
-        self.puppet.assert_not_called()
-        self.assertIsNone(self.player.ndb._evmenu)
-        self.assertEqual(self.sent(window), before)
+    def told_to_reconnect(self):
+        return [c.kwargs.get("session")
+                for c in self.told.call_args_list
+                if c.args and c.args[0] == RECONNECT]
 
-    def test_an_account_that_may_not_step_out_is_woken_in_it(self):
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(self.player, "msg",
+                                    wraps=self.player.msg)
+        self.told = patcher.start(); self.addCleanup(patcher.stop)
+
+    def test_in_the_sleeve(self):
         body, (window,) = self.stranded()
-        self.ooc_is_staffs()
-        self.assertFalse(charcreate._may_step_out_of_character(self.player))
         self.assertEqual(self.place(), (0, 1))
         self.puppet.assert_called_once_with(window, body)
         self.assertIsNone(self.player.ndb._evmenu)
+        self.assertEqual(self.told_to_reconnect(), [])
 
-    def test_each_of_its_windows_that_is_in_no_body_is_woken(self):
+    def test_each_of_its_windows_that_is_in_no_body(self):
         body, (first, second) = self.stranded(windows=2)
-        self.ooc_is_staffs()
         self.assertEqual(self.place(), (0, 2))
         self.assertEqual(self.puppet.call_args_list,
                          [mock.call(first, body), mock.call(second, body)])
 
     def test_a_window_already_in_the_sleeve_is_left_and_the_other_joins(self):
         body, (first, second) = self.stranded(windows=2)
-        self.ooc_is_staffs()
         first.puppet = body
         self.assertEqual(self.place(), (0, 1))
         self.puppet.assert_called_once_with(second, body)
@@ -250,59 +277,100 @@ class WithALivingSleeve(_Restarted):
     def test_with_several_it_is_the_one_a_login_would_wake(self):
         body, (window,) = self.stranded()
         newer = self.made_on_the_website("Web Other I")
-        self.ooc_is_staffs()
         self.player.db.sleeve_played_last = body
         self.assertEqual(self.place(), (0, 1))
         self.puppet.assert_called_once_with(window, body)
         self.assertNotEqual(body, newer)
 
-    def test_a_waking_that_is_refused_is_not_counted(self):
+    def test_a_waking_that_is_refused_is_not_counted_and_the_window_is_told(self):
+        """Evennia refuses by message and returns."""
         body, (window,) = self.stranded()
-        self.ooc_is_staffs()
         self.puppet.side_effect = None          # it puts nobody anywhere
         self.assertEqual(self.place(), (0, 0))
         self.puppet.assert_called_once_with(window, body)
+        self.assertEqual(self.told_to_reconnect(), [window])
 
-    def test_staff_who_are_out_of_character_are_left_there(self):
-        body, (window,) = self.stranded()
-        self.ooc_is_staffs()
-        self.player.permissions.add("Builder")
-        self.assertTrue(charcreate._may_step_out_of_character(self.player))
-        self.assertEqual(self.place(), (0, 0))
-        self.puppet.assert_not_called()
+    def test_one_window_failing_to_wake_does_not_stop_the_other(self):
+        """As at the end of the menu (#4004): the one left out is told
+        to reconnect, and it is logged."""
+        body, (first, second) = self.stranded(windows=2)
+
+        def wake(session, sleeve):
+            if session is first:
+                raise RuntimeError("boom")
+            session.puppet = sleeve
+
+        self.puppet.side_effect = wake
+        with mock.patch("evennia.utils.logger.log_trace") as logged:
+            self.assertEqual(self.place(), (0, 1))
+        self.assertEqual(second.puppet, body)
+        self.assertIsNone(first.puppet)
+        self.assertEqual(self.told_to_reconnect(), [first])
+        self.assertEqual(logged.call_count, 1)
 
     def test_the_account_is_woken_under_its_decant_lock(self):
         body, (window,) = self.stranded()
-        self.ooc_is_staffs()
         seen = []
         self.puppet.side_effect = lambda session, sleeve: seen.append(
             held(decant_lock(self.player)))
         self.place()
         self.assertEqual(seen, [True])
 
+    def test_a_player_who_typed_ooc_before_it_was_staffs_is_woken_too(self):
+        """They have no way back in once `ic` and `ooc` are staff's, and
+        the restart that makes them so finds them like this."""
+        body, (window,) = self.stranded()
+        self.assertEqual(self.place(), (0, 1))
+        self.puppet.assert_called_once_with(window, body)
 
-class WhoMayStepOutOfCharacter(_Restarted):
-    """Asked of the account's own `ooc` command."""
 
-    def test_with_stock_ooc_everybody_may(self):
-        self.assertTrue(charcreate._may_step_out_of_character(self.player))
+class AnAccountThatMayUseOocIsLeftAsItIs(_Restarted):
+    """It may be out of character because it chose to be, and it has
+    `ic`."""
 
-    def test_with_ooc_locked_to_staff_a_player_may_not_and_staff_may(self):
-        self.ooc_is_staffs()
-        self.assertFalse(charcreate._may_step_out_of_character(self.player))
+    def test_while_ooc_is_open_to_everybody_nobody_with_a_sleeve_is_woken(self):
+        window = self.opens_the_first_character_menu()
+        self.restart(ooc="stock")
+        self.made_on_the_website()
+        before = self.sent(window)
+        self.assertEqual(self.place(), (0, 0))
+        self.puppet.assert_not_called()
+        self.assertIsNone(self.player.ndb._evmenu)
+        self.assertEqual(self.sent(window), before)
+
+    def test_while_ooc_is_open_to_everybody_nobody_gets_the_menu(self):
+        window = self.opens_the_first_character_menu()
+        self.restart(ooc="stock")
+        before = self.sent(window)
+        self.assertEqual(self.place(), (0, 0))
+        self.assertIsNone(self.player.ndb._evmenu)
+        self.assertEqual(self.sent(window), before)
+
+    def test_staff_with_a_sleeve_are_left_out_of_character(self):
+        self.opens_the_first_character_menu()
+        self.restart()
+        self.made_on_the_website()
         self.player.permissions.add("Builder")
-        self.assertTrue(charcreate._may_step_out_of_character(self.player))
+        self.assertEqual(self.place(), (0, 0))
+        self.puppet.assert_not_called()
 
-    def test_an_account_with_no_such_command_may_not(self):
-        self.player.cmdset.current.remove("ooc")
-        self.assertFalse(charcreate._may_step_out_of_character(self.player))
+    def test_staff_with_no_sleeve_are_not_put_at_the_menu(self):
+        """A restart used to be how they left it."""
+        window = self.opens_the_first_character_menu()
+        self.restart()
+        self.player.permissions.add("Builder")
+        before = self.sent(window)
+        self.assertEqual(self.place(), (0, 0))
+        self.assertIsNone(self.player.ndb._evmenu)
+        self.assertEqual(self.sent(window), before)
 
 
-class WhoIsLeftAlone(_Restarted):
+class WhoElseIsLeftAlone(_Restarted):
 
     def test_control_a_menu_that_is_still_open(self):
         """No restart: the menu is there, and is not started again."""
         window = self.opens_the_first_character_menu()
+        self.ooc_is("staff's")
         menu = self.player.ndb._evmenu
         before = self.sent(window)
         self.assertEqual(self.place(), (0, 0))
@@ -310,7 +378,8 @@ class WhoIsLeftAlone(_Restarted):
         self.assertEqual(self.sent(window), before)
 
     def test_an_account_with_no_sleeve_and_a_connection_in_a_body(self):
-        """Staff with no sleeve of their own, in an NPC's body."""
+        """Not looked into: it has no sleeve to be in, so the body is
+        one it should not be in (#4015)."""
         window = self.opens_the_first_character_menu()
         self.restart()
         window.puppet = self.char1
@@ -342,16 +411,17 @@ class WhoIsLeftAlone(_Restarted):
 
     def test_an_account_that_is_not_the_games_own_kind(self):
         """A guest. The stand-in is everything else the loop looks for
-        (no menu, a connection in no body, no living sleeve), so it is
-        its class that it is passed over for."""
+        (no menu, a connection in no body, no `ooc`, no living sleeve),
+        so it is its class that it is passed over for."""
         guest = mock.Mock()
         guest.ndb._evmenu = None
         guest.sessions.all.return_value = [mock.Mock(puppet=None)]
+        guest.cmdset.current.get.return_value = None
         guest._sleeves_split.return_value = ([], [])
         self.others.append(mock.Mock(account=guest, puppet=None))
         self.assertEqual(self.place(), (0, 0))
         guest.open_character_menu.assert_not_called()
-        guest._sleeves_split.assert_not_called()
+        guest.sessions.all.assert_not_called()
 
 
 class OneAccountFailingDoesNotStopTheRest(_Restarted):
@@ -391,9 +461,9 @@ class TheHook(_Restarted):
                 if call == mock.call(0, at_server_startstop.place_connections)]
 
     def test_every_start_schedules_it_for_the_end_of_the_step(self):
-        """`at_server_start` runs after a reload, a reset, a cold start
-        and a Server started again under a Portal that stayed up."""
-        self.assertEqual(len(self.scheduled(at_server_startstop.at_server_start)), 1)
+        """`at_server_start` is run by every kind of start."""
+        self.assertEqual(
+            len(self.scheduled(at_server_startstop.at_server_start)), 1)
 
     def test_control_the_hooks_for_one_kind_of_start_schedule_nothing(self):
         for hook in (at_server_startstop.at_server_reload_start,

@@ -175,33 +175,36 @@ own it is answered by the second case and woken in that sleeve.
 The character menu lives in memory: EvMenu keeps itself in the account's
 `ndb` and its commands in a command set that is not persistent, and what
 the player has answered so far is in `ndb` too. A restart of the Server
-clears all of it, and the Portal keeps the connection. That is a reload, a
-reset, and a Server that stopped and was started again under a Portal that
-stayed up.
+clears all of it, and the Portal keeps the connection.
 
-After any such start the game puts each connection that was left out of
-character where a login would put it (`place_connections_after_a_restart`
-in commands/charcreate.py). For each connected account of the game's own
-kind that has no menu:
+After every start of the Server, once the connections that were open are
+attached again, the game places the connections that were left out of
+character and have no command to get back in
+(`place_connections_after_a_restart` in commands/charcreate.py).
 
-- **No living sleeve:** the character menu is opened as a login opens it
-  (`Account.open_character_menu`): the respawn choice when a respawn is
-  owed, the first-character menu otherwise, from its first screen. What
-  was answered before the restart is gone; it was in memory too. (A
-  reconnect with no restart keeps the answers, #3980.) Not when one of the
-  account's connections is in a body: staff in an NPC's, with no sleeve of
-  their own.
-- **A living sleeve, and connections in no body:** an account that may
-  step out of character is left where it is; it may be there on purpose.
-  An account that may not is woken in the sleeve a login would wake it in.
-  Whether it may is asked of its own `ooc` command
-  (`_may_step_out_of_character`). Today every account has stock `ooc`, so
-  every such account is left; once `ooc` is a staff command (#4000) only
-  staff are. The player this is for had the menu open, made their sleeve
-  on the website ("A menu left open while the sleeve is made elsewhere"),
-  and was still at the menu when the restart came: the menu that would
-  have woken them at their next line is gone. Not one of the owner's four
-  cases; it is the same stranding, and a login does the same.
+**Who is placed:** a connected account of the game's own kind that has no
+menu, has a connection in no body, and has no `ooc` command it may use
+(`_may_step_out_of_character` asks the account's own command).
+
+- **With no living sleeve** the character menu is opened as a login opens
+  it (`Account.open_character_menu`): the respawn choice when a respawn is
+  owed, with three sleeves newly rolled, and the first-character menu
+  otherwise, from its first screen. What was answered before the restart
+  is gone; it was in memory too. (A reconnect with no restart keeps the
+  answers, #3980.) Not when one of the account's connections is in a body.
+- **With a living sleeve** each of its connections that is in no body is
+  woken in the sleeve a login would wake it in. One that cannot be woken
+  is told "Reconnect to wake in it.", and the others are still tried.
+
+**Who is left as they are:** an account that may use `ooc`. It may be out
+of character because it chose to be, and it has `ic`. That holds with no
+living sleeve too: staff with no sleeve of their own are not put at the
+character menu by a restart.
+
+While `ooc` is open to every account, as stock Evennia has it, that is
+every account and nobody is placed. Where `ooc` is a staff command (#4000)
+players are placed and staff are left. A player who is out of character
+at the restart that makes it one is woken at that restart.
 
 Owner, 2026-12-31, asked whether to build a small menu that wakes a player
 who is out of character: "I don't think a new menu makes sense. The game
@@ -214,10 +217,13 @@ them after the reload. His answer to the four: "Your recommmendation is
 fine but situation 3 should never occur, no?" (Situation 3 was an account
 with two living sleeves.)
 
-An account that was not at the menu gets it too, if it has no living
-sleeve: one whose sleeve was shelved on the website while it was out of
-character, or whose last body staff destroyed. Its next login would have
-opened the menu; the restart does it sooner.
+Not put to the owner: the waking of a player who has a living sleeve (the
+menu sat open while they made their sleeve on the website, "A menu left
+open while the sleeve is made elsewhere", and the restart took the menu
+that would have woken them at their next line); and that a player with no
+living sleeve who was not at a menu gets one (their sleeve was shelved on
+the website while they were out of character, or staff destroyed their
+last body). A login does the same for each.
 
 Evennia calls the game's start hooks before it attaches the connections
 that were open again (`run_init_hooks`, then `portal_sessions_sync`, in
@@ -226,10 +232,16 @@ its sessions), so `at_server_start` (server/conf/at_server_startstop.py)
 schedules the placing for the moment that step is over. The menu's screen
 follows Evennia's restart notice.
 
-Not covered: a connection that Evennia has put back in a body it should
-not be in because that changed while the Server was stopping: a death
-that completed in that second leaves the player in the archived body.
-📋 UNBUILT (#4015).
+**What it can rely on.** After a reload or a reset Evennia puts each
+connection back in the body it was in: the Server hands the Portal that
+record as it stops. After any other start under a Portal that stayed up
+(the Server died, or was stopped alone) the Portal's record is as old as
+the last reload. A connection can then come back in no body though it was
+playing: it is placed like any other, and a woken player may read
+Evennia's "shared" lines for a sleeve nobody else is in. Or it can come
+back in a body it has left since, an archived sleeve among them: that is
+not looked for. 📋 UNBUILT (#4015), as is a death that completes in the
+second a reload takes to stop the Server.
 
 ### Several living sleeves (#4005)
 

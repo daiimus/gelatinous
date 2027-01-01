@@ -515,8 +515,7 @@ class Account(DefaultAccount):
         # body while it was connected): stock Evennia tells it to use
         # `charcreate`, which the account no longer has (#3992). The
         # sentence comes out and nothing is put in its place; its next
-        # login opens the character menu, and so does the next restart
-        # of the Server (#4012).
+        # login opens the character menu.
         return text.replace(_STOCK_NO_CHARACTER_LINE, "")
 
     def respawn_candidate(self):
@@ -624,7 +623,7 @@ class Account(DefaultAccount):
         first-character menu otherwise.
 
         Asked by a login (`_wake_or_decant`), and after a restart of the
-        Server for an account it left with no menu
+        Server for an account it left with no menu and no way back in
         (`place_connections_after_a_restart` in commands/charcreate.py,
         #4012).
 
