@@ -97,21 +97,42 @@ system-to-player messaging should follow these rules.
    commands under a staff lock (`CmdOOC` and `CmdIC` in
    `commands/CmdAdmin.py`, `cmd:perm(Builder)`), with their stock
    aliases `unpuppet` and `puppet`. A player has one sleeve: logging in
-   wakes it and `quit` leaves it. Owner, 2027-01-01, shown a player
+   wakes it and `quit` leaves it. Owner, 2026-12-31, shown a player
    typing `ooc` (the sleeve leaves the room at once, as on `quit`, and
    the player sits at an out-of-character screen) and `ic` (which puts
    them back), with the recommendation that both are taken away from
-   players and kept for staff: "You may." Staff who have quelled are
-   answered by the lower of their own permission and their character's,
-   as for any other staff command. The out-of-character screen does not
-   name `ic` or `ooc` to an account that does not have them
-   (`Account.at_look`).
+   players and kept for staff: "You may." Asked afterwards whether to
+   build a small menu that wakes a player who is out of character: "I
+   don't think a new menu makes sense. The game design should be setup
+   in such a fashion where ic/ooc isn't ever required to be entered.
+   Mind you, this would be subject to change."
 
-   Not decided: what a player whose account holds two living sleeves
-   gets at login. The game makes no second one (`MAX_NR_CHARACTERS` is
-   1, and this menu refuses one); only staff can give an account two.
-   Such a player is shown the list of them and has no command to pick
-   with.
+   So the game puts a player in their sleeve itself, wherever `ic` used
+   to be the way:
+
+   - a login wakes them, with several living sleeves in the one played
+     last ("Several living sleeves", #4005);
+   - the character menu wakes them at its end, and a window it could
+     not wake is told to reconnect ("One menu, every connection",
+     #4004);
+   - a restart of the Server opens the menu again, or wakes them ("A
+     restart while a player is at the menu", #4012);
+   - a sleeve that another account is in goes back to its own account
+     ("A sleeve goes back to its own account", #4011).
+
+   Where a player is still left out of character (a connection Evennia
+   puts back in the wrong body after the Server died, #4015; a waking
+   that raised), reconnecting is the way in, and the out-of-character
+   screen is all they have.
+
+   The lock is asked of the character when the account is in one, and
+   of the account when it is in none. Out of a body quelling is not
+   read, so staff who have quelled keep both commands there. In a body,
+   staff who have quelled are answered by the lower of their own rank
+   and the body's; a sleeve made by a staff account carries that
+   account's rank, so in their own sleeve they still pass. The
+   out-of-character screen does not name `ic` or `ooc` to an account
+   that does not have them (`Account.at_look`).
 4. **Finalize** — the decant. Ordering is load-bearing; see §2.
 5. **First look** — the spawn room (`START_LOCATION`, secret settings)
    arrives as the payoff of "you open your eyes", *outside* the framed
@@ -224,11 +245,10 @@ of character because it chose to be. That holds with no living sleeve too:
 staff with no sleeve of their own are not put at the character menu by a
 restart, nor given back one they were at.
 
-Stock Evennia gives `ooc` to every account with the Player permission,
-which every account the game makes has: while that stands nobody is
-placed. Where `ooc` is a staff command (#4000) players are placed and
-staff are left. A player who is out of character at the restart that
-makes it one is woken at that restart.
+`ooc` is a staff command (#4000), so players are placed and staff are
+left. (With stock Evennia's `ooc`, which every account with the Player
+permission may use, nobody would be.) A player who was out of character
+at the restart that made it a staff command is woken at that restart.
 
 Owner, 2026-12-31, asked whether to build a small menu that wakes a player
 who is out of character: "I don't think a new menu makes sense. The game

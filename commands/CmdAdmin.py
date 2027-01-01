@@ -33,9 +33,13 @@ def _severity_rank(condition):
 #: body's; out of a body quelling does not apply.
 #:
 #: A player has one sleeve: logging in wakes it and `quit` leaves it.
-#: Owner, 2027-01-01, shown a player typing `ooc` and `ic`, with the
+#: Owner, 2026-12-31, shown a player typing `ooc` and `ic`, with the
 #: recommendation that both are taken away from players and kept for
-#: staff: "You may."
+#: staff: "You may." And afterwards: "The game design should be setup
+#: in such a fashion where ic/ooc isn't ever required to be entered."
+#: Where the game puts a player in their sleeve itself is listed in
+#: specs/NEW_PLAYER_EXPERIENCE_SPEC.md ("`ooc` and `ic` are staff
+#: commands").
 STAFF_ONLY_LOCK = "cmd:perm(Builder)"
 
 

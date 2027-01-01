@@ -4,10 +4,12 @@ Evennia puts both on every account: `ooc` locked `cmd:pperm(Player)`,
 `ic` locked `cmd:all()`. A player could type `ooc`, which took their
 sleeve off the grid at once, as `quit` does, and `ic` to come back.
 
-Owner, 2027-01-01, shown a player typing `ooc` and `ic`, with the
+Owner, 2026-12-31, shown a player typing `ooc` and `ic`, with the
 recommendation that both are taken away from players and kept for staff
 (a player has one sleeve, logging in wakes it and `quit` leaves it):
-"You may."
+"You may." Where the game now puts a player in their sleeve itself,
+in place of `ic`, is tested with each of those changes (#4004, #4005,
+#4011, #4012).
 
 What is pinned here:
 

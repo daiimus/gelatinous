@@ -737,10 +737,9 @@ class Account(DefaultAccount):
         # login opens the character menu.
         text = text.replace(_STOCK_NO_CHARACTER_LINE, "")
         # `ic` and `ooc` are staff's (#4000), and the screen does not
-        # name a command the account does not have. A player is here
-        # only when a waking failed, and is told at that moment to
-        # reconnect. This screen belongs to an account that is in no
-        # body, so the command is asked about the account.
+        # name a command the account does not have. This screen belongs
+        # to an account that is in no body, so the command is asked
+        # about the account.
         from commands.CmdAdmin import CmdIC
         if not CmdIC().access(self, "cmd"):
             text = text.replace(_IC_HELP_LINES, "")
