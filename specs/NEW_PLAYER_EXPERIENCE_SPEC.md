@@ -222,7 +222,8 @@ The website's pages follow the same rule as far as a page can (#4014;
 `WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting, "When a submit
 fails"): a body that did not finish is removed, and a sleeve that was
 made stays, with the choice not offered again. A page shows no error
-text and wakes nobody; and the first-character form, sent again by an
+text of its own (only an error Evennia's `create` reports) and wakes
+nobody; and the first-character form, sent again by an
 account that now has its sleeve, answers with its own lines (the name is
 taken, or the limit).
 

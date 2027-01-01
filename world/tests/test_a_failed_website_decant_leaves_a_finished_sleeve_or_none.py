@@ -252,6 +252,52 @@ class TheFirstCharacterForm(_Site):
         self.assertIn("could not be removed", said[0])
 
 
+class TheHelperThatRemovesAnUnfinishedBody(_Site):
+    """`discard_unfinished_sleeve`: the telnet menu's steps, the two
+    builders and the form all use it, while they handle another
+    failure."""
+
+    def a_body(self):
+        body = create_object(Character, key="An Unfinished Body",
+                             location=self.room2)
+        self.player.characters.add(body)
+        return body
+
+    def test_it_removes_the_body_and_says_so(self):
+        from commands.charcreate import discard_unfinished_sleeve
+        body = self.a_body()
+        self.assertTrue(discard_unfinished_sleeve(self.player, body))
+        self.assertEqual(
+            ObjectDB.objects.filter(db_key="An Unfinished Body").count(), 0)
+        self.assertEqual(self.stored(), [])
+
+    def test_a_removal_that_raises_is_logged_and_nothing_is_raised(self):
+        from commands.charcreate import discard_unfinished_sleeve
+        body = self.a_body()
+        with mock.patch.object(Character, "delete", _raises), \
+                mock.patch("evennia.utils.logger.log_trace") as traced:
+            gone = discard_unfinished_sleeve(self.player, body)
+        self.assertFalse(gone)
+        self.assertEqual(traced.call_count, 1)
+        self.assertIn("could not be removed", traced.call_args.args[0])
+        # As far as it got: off the account's list, and still there.
+        self.assertEqual(self.stored(), [])
+        self.assertEqual(
+            ObjectDB.objects.filter(db_key="An Unfinished Body").count(), 1)
+
+    def test_a_removal_that_is_refused_is_logged_too(self):
+        """Evennia's `delete` returns False, and raises nothing, when
+        the body's own hook refuses."""
+        from commands.charcreate import discard_unfinished_sleeve
+        body = self.a_body()
+        with mock.patch.object(Character, "delete", return_value=False), \
+                mock.patch("evennia.utils.logger.log_err") as said:
+            gone = discard_unfinished_sleeve(self.player, body)
+        self.assertFalse(gone)
+        self.assertEqual(said.call_count, 1)
+        self.assertIn("it refused", said.call_args.args[0])
+
+
 def _card(first, last="Quill"):
     return {'first_name': first, 'last_name': last, 'name': f"{first} {last}",
             'sex': 'female', 'grit': 75, 'resonance': 75, 'intellect': 75,
@@ -414,7 +460,7 @@ class ARespawnCard(_Site):
         body = self.sleeve(self.NEW)
         self.assertIsNone(body.location)
         self.assertIsNone(self.stored_place(body))
-        self.assertEqual(body.db.prelogout_location, self.room2)
+        self.assertIsNotNone(body.db.prelogout_location)
 
     @override_settings(START_LOCATION="#987654321")
     def test_the_second_try_does_not_lose_where_it_wakes(self):

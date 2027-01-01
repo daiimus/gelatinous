@@ -447,13 +447,20 @@ def discard_unfinished_sleeve(account, char):
         account.characters.remove(char)
     except Exception:  # noqa: BLE001 — the delete below is what matters
         pass
+    from evennia.utils import logger
     try:
         char.delete()
     except Exception:  # noqa: BLE001 — see above
-        from evennia.utils import logger
         logger.log_trace(
             f"An unfinished body (#{char.id}) of account #{account.id} "
             f"could not be removed (#4014).")
+    else:
+        if char.pk:
+            # Evennia's `delete` refuses without raising when the
+            # body's own hook says no. None does today.
+            logger.log_err(
+                f"An unfinished body (#{char.id}) of account "
+                f"#{account.id} was not removed: it refused (#4014).")
     return not char.pk
 
 

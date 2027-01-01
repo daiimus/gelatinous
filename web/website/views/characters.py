@@ -451,9 +451,9 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
         The telnet menu's steps end in the sleeve when that happens, not
         back at the choice ("When the last step fails",
         NEW_PLAYER_EXPERIENCE_SPEC.md). So does this. What the page does
-        after a build is done again here, all of it, each step on its
-        own so that one failing does not stop the next. Each can be done
-        twice: *given_up* is the dead body whose policy a fresh start
+        after a build is done again here (all but the debug line), each
+        step on its own so that one failing does not stop the next. Each
+        can be done twice: *given_up* is the dead body whose policy a fresh start
         gives up (giving up a record that is gone changes nothing), the
         body is taken off the grid again whether or not it reads as off
         it (Evennia changes a body's place in memory before it saves it,
