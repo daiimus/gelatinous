@@ -158,6 +158,34 @@ def at_server_start():
         from evennia.utils import logger
         logger.log_trace("Airborne sweep failed.")
 
+    # #4012: the character menu lives in memory, so a restart of the
+    # Server takes it from whoever was at it, and they are left connected
+    # with nothing on the screen. Here and not in `at_server_reload_start`:
+    # a reset, and a Server that died and was started again under a Portal
+    # that stayed up, keep the connections too, and with nobody connected
+    # there is nothing to do. Evennia calls the start hooks BEFORE it
+    # attaches the connections that were open again (`run_init_hooks`,
+    # then `portal_sessions_sync`, in the one step that handles the
+    # Portal's reply to the Server's request for its sessions), so there
+    # is nobody to place yet. It is done as soon as that step is over.
+    from twisted.internet import reactor
+    reactor.callLater(0, place_connections)
+
+
+def place_connections():
+    """Put the connections a restart left out of character where a login
+    would put them (#4012). Scheduled by `at_server_start`."""
+    from evennia.utils import logger
+    try:
+        from commands.charcreate import place_connections_after_a_restart
+        opened, woken = place_connections_after_a_restart()
+        if opened or woken:
+            logger.log_info(f"Connections placed after the restart: "
+                            f"{opened} character menu(s) opened, "
+                            f"{woken} connection(s) woken.")
+    except Exception:  # noqa: BLE001 — a broken sweep must not stop the boot
+        logger.log_trace("Placing connections after the restart failed.")
+
 
 def at_server_stop():
     """
@@ -184,29 +212,7 @@ def at_server_reload_start():
     """
     This is called only when server starts back up after a reload.
     """
-    # #4012: the character menu lives in memory, so a reload takes it
-    # from whoever was at it, and they are left connected with nothing
-    # on the screen. Evennia calls this hook BEFORE it attaches the
-    # connections that were open again (`run_init_hooks`, then
-    # `portal_sessions_sync`, in the one step that answers the Portal),
-    # so there is nobody to show a menu to yet. The menus are reopened
-    # as soon as that step is over.
-    from twisted.internet import reactor
-    reactor.callLater(0, reopen_character_menus)
-
-
-def reopen_character_menus():
-    """Show the character menu again to whoever was at it when the game
-    reloaded (#4012). Scheduled by `at_server_reload_start`."""
-    from evennia.utils import logger
-    try:
-        from commands.charcreate import reopen_menus_after_a_reload
-        reopened = reopen_menus_after_a_reload()
-        if reopened:
-            logger.log_info(f"Character menu sweep: {reopened} menu(s) "
-                            f"reopened after the reload.")
-    except Exception:  # noqa: BLE001 — a broken sweep must not stop the boot
-        logger.log_trace("Character menu sweep failed.")
+    pass
 
 
 def at_server_reload_stop():

@@ -515,7 +515,8 @@ class Account(DefaultAccount):
         # body while it was connected): stock Evennia tells it to use
         # `charcreate`, which the account no longer has (#3992). The
         # sentence comes out and nothing is put in its place; its next
-        # login opens the character menu.
+        # login opens the character menu, and so does the next restart
+        # of the Server (#4012).
         return text.replace(_STOCK_NO_CHARACTER_LINE, "")
 
     def respawn_candidate(self):
@@ -616,23 +617,21 @@ class Account(DefaultAccount):
         with decanting(self):
             self._wake_or_decant(session)
 
-    def open_character_menu(self, archived_sleeves=None):
+    def open_character_menu(self, archived_sleeves):
         """
         Open the character menu for this account, which has no living
         sleeve: the respawn choice when a respawn is owed, the
         first-character menu otherwise.
 
-        Asked by a login (`_wake_or_decant`), and after a reload for an
-        account that was at the menu when the game went down
-        (`reopen_menus_after_a_reload` in commands/charcreate.py, #4012).
+        Asked by a login (`_wake_or_decant`), and after a restart of the
+        Server for an account it left with no menu
+        (`place_connections_after_a_restart` in commands/charcreate.py,
+        #4012).
 
         Args:
-            archived_sleeves: The account's archived sleeves, when the
-                caller has read them already (`_sleeves_split`). Read
-                here otherwise.
+            archived_sleeves: The account's archived sleeves, as
+                `_sleeves_split` gives them.
         """
-        if archived_sleeves is None:
-            archived_sleeves = self.archived_sleeves
         # Import here to avoid circular imports
         try:
             from commands.charcreate import start_character_creation

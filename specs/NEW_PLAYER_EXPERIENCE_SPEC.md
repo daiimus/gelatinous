@@ -170,18 +170,38 @@ when that body belongs to another account, is owed nothing itself (the
 respawn is recorded on the owning account). If it has a living sleeve of its
 own it is answered by the second case and woken in that sleeve.
 
-### A reload while a player is at the menu (#4012)
+### A restart while a player is at the menu (#4012)
 
 The character menu lives in memory: EvMenu keeps itself in the account's
 `ndb` and its commands in a command set that is not persistent, and what
-the player has answered so far is in `ndb` too. A reload clears all of it
-and keeps the connection. After a reload the game opens the menu again for
-every account that is connected, has no connection in a body, has no menu
-and has no living sleeve (`reopen_menus_after_a_reload` in
-commands/charcreate.py). It is opened as a login opens it
-(`Account.open_character_menu`): the respawn choice when a respawn is
-owed, the first-character menu otherwise, from its first screen. What was
-answered before the reload is gone, as it is when a player reconnects.
+the player has answered so far is in `ndb` too. A restart of the Server
+clears all of it, and the Portal keeps the connection. That is a reload, a
+reset, and a Server that stopped and was started again under a Portal that
+stayed up.
+
+After any such start the game puts each connection that was left out of
+character where a login would put it (`place_connections_after_a_restart`
+in commands/charcreate.py). For each connected account of the game's own
+kind that has no menu:
+
+- **No living sleeve:** the character menu is opened as a login opens it
+  (`Account.open_character_menu`): the respawn choice when a respawn is
+  owed, the first-character menu otherwise, from its first screen. What
+  was answered before the restart is gone; it was in memory too. (A
+  reconnect with no restart keeps the answers, #3980.) Not when one of the
+  account's connections is in a body: staff in an NPC's, with no sleeve of
+  their own.
+- **A living sleeve, and connections in no body:** an account that may
+  step out of character is left where it is; it may be there on purpose.
+  An account that may not is woken in the sleeve a login would wake it in.
+  Whether it may is asked of its own `ooc` command
+  (`_may_step_out_of_character`). Today every account has stock `ooc`, so
+  every such account is left; once `ooc` is a staff command (#4000) only
+  staff are. The player this is for had the menu open, made their sleeve
+  on the website ("A menu left open while the sleeve is made elsewhere"),
+  and was still at the menu when the restart came: the menu that would
+  have woken them at their next line is gone. Not one of the owner's four
+  cases; it is the same stranding, and a login does the same.
 
 Owner, 2026-12-31, asked whether to build a small menu that wakes a player
 who is out of character: "I don't think a new menu makes sense. The game
@@ -194,16 +214,22 @@ them after the reload. His answer to the four: "Your recommmendation is
 fine but situation 3 should never occur, no?" (Situation 3 was an account
 with two living sleeves.)
 
-Left alone: an account with a living sleeve that is out of character
-(staff, on purpose), an account with a connection in a body, and a guest
-account.
+An account that was not at the menu gets it too, if it has no living
+sleeve: one whose sleeve was shelved on the website while it was out of
+character, or whose last body staff destroyed. Its next login would have
+opened the menu; the restart does it sooner.
 
 Evennia calls the game's start hooks before it attaches the connections
 that were open again (`run_init_hooks`, then `portal_sessions_sync`, in
-the one step that answers the Portal), so `at_server_reload_start`
-(server/conf/at_server_startstop.py) schedules the reopening for the
-moment that step is over. The menu's screen follows Evennia's restart
-notice.
+the one step that handles the Portal's reply to the Server's request for
+its sessions), so `at_server_start` (server/conf/at_server_startstop.py)
+schedules the placing for the moment that step is over. The menu's screen
+follows Evennia's restart notice.
+
+Not covered: a connection that Evennia has put back in a body it should
+not be in because that changed while the Server was stopping: a death
+that completed in that second leaves the player in the archived body.
+📋 UNBUILT (#4015).
 
 ### Several living sleeves (#4005)
 
