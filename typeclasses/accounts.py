@@ -145,6 +145,40 @@ def decanting(account):
             lock.release()
 
 
+def characters_listed(account) -> list:
+    """
+    The characters on *account*'s list, read without writing (#4009).
+
+    Evennia keeps the list in one stored value and hands it out through
+    a handler, `account.characters`, that stores the value again every
+    time it is read: each read, each iteration, each `len` and each
+    `in` writes the list back without its empty entries
+    (`CharactersHandler._clean`). That is a read, then a write of what
+    was read. The website answers on threads beside the game's own, so
+    such a read on one thread can overlap an add on another and store
+    the list as it was before the add. The body that was added is then
+    on no account's list: for a sleeve that was just decanted, its
+    account has no living sleeve again.
+
+    The game's own readers use this. It reads the stored value and
+    leaves out what the handler would drop (an entry whose character
+    has been deleted), in memory only: such an entry stays stored until
+    the list is next added to, removed from, or read by Evennia, and
+    costs each read here one lookup that finds nothing. Adding and
+    removing go through the handler, as before.
+
+    Evennia's own readers still go through the handler: `look` while
+    out of character, staff's `ooc` and `ic`, the bookkeeping when a
+    character is made (`at_post_create_character`), the help page on
+    the website, and the website's stock page for choosing a character
+    to play, which the site does not link. Those are Evennia's.
+
+    Any account, the game's kind or not.
+    """
+    return [body for body in (account.db._playable_characters or [])
+            if body]
+
+
 #: What an account reads when it is put out of a sleeve because the
 #: account the sleeve belongs to has woken in it (#4011). In practice
 #: that is staff: they pass every sleeve's lock, and a player is in a
@@ -311,14 +345,17 @@ class Account(DefaultAccount):
         ``archived`` tag index (spec §9 step 3) — ONE database query for the
         whole split instead of a ``db.archived`` attribute read per character
         (accounts accumulate archived sleeves forever; actives are capped by
-        MAX_NR_CHARACTERS). Order of ``self.characters`` is preserved.
+        MAX_NR_CHARACTERS). The order of the account's list is preserved.
+        The list is read without writing it (`characters_listed`, #4009):
+        this runs for the site's header on every page a logged-in
+        account loads, on a web thread.
 
         Self-healing: the few tag-active sleeves are verified against the
         legacy ``db.archived`` attribute — a True without the tag (pre-index
         sleeve, stray staff @py) is healed into the index on the spot, so an
         archived husk can never read as active (at_post_login auto-puppets
         actives)."""
-        chars = [c for c in self.characters if c]
+        chars = characters_listed(self)
         if not chars:
             return [], []
         from evennia.objects.models import ObjectDB
@@ -542,7 +579,7 @@ class Account(DefaultAccount):
                 super().puppet_object(session, obj)
         if session is not None and self.get_puppet(session) == obj:
             self.db._last_puppet = obj
-            if obj in self.characters:
+            if obj in characters_listed(self):
                 self.db.sleeve_played_last = obj
 
     def _my_sleeve_is_in_other_hands(self, obj):
@@ -565,7 +602,7 @@ class Account(DefaultAccount):
         was down. Evennia's own note of whether an account is connected
         (`is_connected`) says nothing of this body.
         """
-        if obj not in self.characters:
+        if obj not in characters_listed(self):
             return False
         if not obj.access(self, "puppet"):
             return False
@@ -677,7 +714,8 @@ class Account(DefaultAccount):
                 try:
                     left.account.msg(
                         left.account.at_look(
-                            target=left.account.characters, session=left),
+                            target=characters_listed(left.account),
+                            session=left),
                         session=left)
                 except Exception:  # noqa: BLE001 — a courtesy must not undo the waking
                     logger.log_trace(
@@ -996,7 +1034,7 @@ class Account(DefaultAccount):
             # Another account that is in that sleeve is put out of it
             # (`puppet_object`, #4011).
             #
-            # Chosen among `active_chars`, not `self.characters`:
+            # Chosen among `active_chars`, not the account's whole list:
             # archived sleeves are dead and are not woken.
             if session:
                 self.puppet_object(session, self.sleeve_to_wake(active_chars))
