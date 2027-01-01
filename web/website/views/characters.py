@@ -423,7 +423,9 @@ class CharacterCreateView(EvenniaCharacterCreateView):
                 f"A sleeve has already been decanted for you: {sleeves[0].key}."
             )
         else:
-            # More than one (staff): the telnet menu's line for it.
+            # More than one (staff): there is no one sleeve to name. (The
+            # telnet menu wakes them in the one played last, #4005; a
+            # page wakes nobody.)
             messages.warning(request, "You already have living sleeves.")
         return HttpResponseRedirect(self.success_url)
 

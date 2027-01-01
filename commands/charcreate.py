@@ -954,24 +954,24 @@ def already_decanted(caller, raw_string, **kwargs):
     with a living sleeve on the account `_charcreate_exit_callback`
     leaves the session connected.
 
-    With one living sleeve, every connection that is at the menu is
-    woken in it (`_wake_in`). With several, they are shown the list and
-    this step wakes nobody.
+    Every connection that is at the menu is woken in the sleeve
+    (`_wake_in`). With several living sleeves, which staff may hold, it
+    is the one a login wakes the account in: the one played last
+    (`Account.sleeve_to_wake`, #4005).
+
+    With no living sleeve at all (it was archived in the moment since
+    the question was asked) nothing is said and nothing is cleared: the
+    menu closes as one that was abandoned does, and the next login opens
+    it again.
     """
-    sleeves = caller.active_sleeves
-    session = _menu_session(caller)
+    char = caller.sleeve_to_wake(caller.active_sleeves)
     _cleanup_charcreate_ndb(caller)
+    if char is None:
+        return None
     # With a living sleeve there is nothing left to respawn from, as after
     # any finished respawn. The next death sets it again.
     caller.db.last_character = None
 
-    if len(sleeves) != 1:
-        # More than one (staff): the list a login shows, not a guess.
-        caller.msg("|yYou already have living sleeves.|n")
-        caller.msg(caller.at_look(target=sleeves, session=session))
-        return None
-
-    char = sleeves[0]
     caller.msg(f"|yA sleeve has already been decanted for you: |c{char.key}|y. "
                f"Transferring consciousness.|n")
     try:

@@ -438,14 +438,44 @@ class StaffAreAnsweredLikeAnyoneElse(_RespawnDoor):
                          [mock.call(self.session, body), mock.call(self.session, body)])
         self.assertTrue(self.heard("A sleeve has already been decanted for you"), self.seen)
 
-    def test_with_several_living_sleeves_they_are_shown_them_and_not_woken(self):
-        self.finished_on_the_website()
-        self.finished_on_the_website("Web Made Too I")
+    def _woken_in_the_one_played_last(self, which):
+        # #4005. Until then they were shown the list and woken in none.
+        sleeves = [self.finished_on_the_website(),
+                   self.finished_on_the_website("Web Made Too I")]
+        last = sleeves[which]
+        self.account.db._last_puppet = last
         self.pick()
         self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
         self.assertEqual(self.bodies_named("Ilse Varga I"), 0)
-        self.assertTrue(self.heard("You already have living sleeves"), self.seen)
+        self.puppet.assert_called_once_with(self.session, last)
+        self.assertTrue(self.heard(
+            f"A sleeve has already been decanted for you: |c{last.key}"),
+            self.seen)
+        self.assertFalse(self.heard("You already have living sleeves"),
+                         self.seen)
+
+    def test_with_several_living_sleeves_they_are_woken_in_the_one_played_last(self):
+        self._woken_in_the_one_played_last(0)
+
+    def test_with_several_the_one_played_last_may_be_the_newer(self):
+        self._woken_in_the_one_played_last(1)
+
+    def test_with_several_and_none_played_they_are_woken_in_the_newest(self):
+        self.finished_on_the_website()
+        newest = self.finished_on_the_website("Web Made Too I")
+        self.account.db._last_puppet = None
+        self.pick()
+        self.assertIsNone(charcreate.respawn_finalize_template(self.account, ""))
+        self.puppet.assert_called_once_with(self.session, newest)
+
+    def test_with_no_living_sleeve_left_the_closing_step_says_and_clears_nothing(self):
+        # Reached only if the sleeve goes (it is archived on the website)
+        # in the moment after the question was asked.
+        self.assertEqual(self.account.db.last_character, self.old)
+        self.assertIsNone(charcreate.already_decanted(self.account, ""))
+        self.assertEqual(self.seen, [])
         self.puppet.assert_not_called()
+        self.assertEqual(self.account.db.last_character, self.old)
 
     def test_control_a_respawn_still_owed_beside_another_living_sleeve_is_made(self):
         # Staff may hold several sleeves. One dying while another lives is

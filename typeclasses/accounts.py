@@ -283,6 +283,46 @@ class Account(DefaultAccount):
         """This account's archived sleeves (tag-indexed, one query)."""
         return self._sleeves_split()[1]
 
+    def sleeve_to_wake(self, living):
+        """
+        The one of *living*, this account's living sleeves, that it is
+        woken in: at a login, and at the end of a character menu that
+        finds the account has its sleeve already (#4005).
+
+        An account has one living sleeve, and is woken in that. With
+        several it is the one the account played last (`db._last_puppet`,
+        which `puppet_object` notes at every waking). Evennia's own login
+        does the same when it puts a player straight into a character.
+        Staff may hold several living sleeves; a player can only be given
+        a second by staff's hand.
+
+        Owner, 2026-12-31: "The game design should be setup in such a
+        fashion where ic/ooc isn't ever required to be entered." Shown an
+        account with two living sleeves that logs in, is shown a list of
+        them and picks with `ic <name>`, as the third of four cases, with
+        the recommendation that the game wakes it in the sleeve it played
+        last: "Your recommmendation is fine but situation 3 should never
+        occur, no?" Answered: for a player it should not; this is for when
+        staff's hand causes it, and for staff accounts.
+
+        When the sleeve played last is not among them (it died, or none
+        of them was ever played), it is the newest. Not put to the owner.
+
+        Args:
+            living: The account's living sleeves (`active_sleeves`).
+
+        Returns:
+            The sleeve to wake the account in, or None when there is
+            none.
+        """
+        living = list(living)
+        if len(living) < 2:
+            return living[0] if living else None
+        last = self.db._last_puppet
+        if last in living:
+            return last
+        return max(living, key=lambda body: body.date_created)
+
     def check_available_slots(self, **kwargs):
         """
         Override Evennia's default to exclude archived characters from slot count.
@@ -603,33 +643,19 @@ class Account(DefaultAccount):
             except ImportError as e:
                 # Graceful fallback if charcreate not available yet
                 self.msg("|rCharacter creation system not available. Please contact an admin.|n")
-        elif len(active_chars) == 1:
-            # Exactly one active character - auto-puppet for convenience
+        else:
+            # A living sleeve: the account is woken in it. With several
+            # (staff may hold several; a player only by staff's hand) it
+            # is the one played last (`sleeve_to_wake`, #4005). The list
+            # of them is what `ooc` shows.
+            #
+            # Chosen among `active_chars`, not `self.characters`:
+            # archived sleeves are dead and are not woken.
             if session:
-                self.puppet_object(session, active_chars[0])
+                self.puppet_object(session, self.sleeve_to_wake(active_chars))
             else:
                 # No session means we can't auto-puppet - this shouldn't happen
                 self.msg("|yAuto-puppet failed: No session. Use 'ic' to connect.|n")
-        else:
-            # Multiple active sleeves — show the selection screen.
-            #
-            # This was `pass`, under a comment reading "the default OOC
-            # behavior will handle this". The default is
-            # `DefaultAccount.at_post_login`'s multi-character branch —
-            # which THIS METHOD REPLACES, deliberately without calling
-            # `super()` (see the docstring above, #2613). So nothing
-            # handled it: an account with two or more active sleeves
-            # logged in to silence. No list, no prompt, and no hint that
-            # `ic <name>` was the way out, since the only place that was
-            # written down was the comment (#2614).
-            #
-            # Scoped to `active_chars` rather than the default's
-            # `self.characters`: archived sleeves are dead and must not
-            # appear in a picker that implies they can be puppeted.
-            self.msg(
-                self.at_look(target=active_chars, session=session),
-                session=session,
-            )
 
 
 class Guest(DefaultGuest):

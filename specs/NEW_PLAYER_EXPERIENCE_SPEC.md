@@ -34,11 +34,12 @@ system-to-player messaging should follow these rules.
      that sleeve (#3982; see "A menu left open while a later sleeve is
      archived").
    - Exactly one live sleeve → auto-puppet.
-   - Two or more → the sleeve picker, scoped to the live ones (#2614).
+   - Two or more → auto-puppet in the one the account played last
+     (`Account.sleeve_to_wake`, #4005; see "Several living sleeves").
    - A live sleeve with a character menu still attached that has nothing
      left to ask, and nobody else connected on the account → the menu is
      ended first: it says a sleeve has already been decanted and wakes
-     them in it, or shows the list when there are several (#3986; see "A
+     them in it, with several in the one played last (#3986; see "A
      menu left open while the sleeve is made elsewhere").
 
    It also re-sends the non-puppeting preamble Evennia's default owns:
@@ -153,8 +154,8 @@ when it does not simply succeed:
   anybody else: owner, 2026-12-23 (#3971), shown a staff account that
   finishes its respawn on the website and then picks a sleeve in the menu
   still open, with the recommendation that the menu treats staff the same
-  as everyone: "You may." With several living sleeves the menu shows them
-  and wakes nobody. One staff case still decants: a respawn owed while the
+  as everyone: "You may." With several living sleeves the menu wakes them
+  in the one played last (#4005). One staff case still decants: a respawn owed while the
   account holds another living sleeve, since staff may hold several.
 - **The sleeve was made and a later step failed** (the move, the banner,
   the puppet). The error is shown and the menu ends the same way, in the
@@ -164,6 +165,35 @@ A staff account that is in the menu because a body it was puppeting died,
 when that body belongs to another account, is owed nothing itself (the
 respawn is recorded on the owning account). If it has a living sleeve of its
 own it is answered by the second case and woken in that sleeve.
+
+### Several living sleeves (#4005)
+
+An account may hold one living sleeve. Staff are exempt from the limit,
+and staff can give a player's account a second by hand (unarchive one, or
+make one). An account with several is woken in the one it played last
+(`Account.sleeve_to_wake`, which reads `db._last_puppet`; `puppet_object`
+notes every body it wakes there): at a login, and at the end of a
+character menu that finds the account has its sleeve already
+(`already_decanted`, which says "A sleeve has already been decanted for
+you: NAME." of that one). Evennia's own login does the same when it puts
+a player straight into a character. No list is shown; the list of an
+account's sleeves is what `ooc` shows, and Manage Sleeves on the website.
+
+Owner, 2026-12-31: "The game design should be setup in such a fashion
+where ic/ooc isn't ever required to be entered." Shown an account with
+two living sleeves that logs in, is shown a list of them and picks with
+`ic <name>`, as the third of four cases, with the recommendation that the
+game wakes it in the sleeve it played last: "Your recommmendation is fine
+but situation 3 should never occur, no?" Answered: for a player it should
+not (two decants at once no longer make two sleeves, #4002); this is for
+when staff's hand causes it, and for staff accounts.
+
+When the sleeve played last is not among the living ones (it died, or
+none of them was ever played) it is the newest. Not put to the owner.
+
+The website wakes nobody, so its answer for an account with several is
+unchanged: "You already have living sleeves."
+(`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting).
 
 ### One menu, every connection (#3988)
 
@@ -282,7 +312,7 @@ It is asked in two places:
   attached, the login would put the player in the sleeve while the menu
   went on taking every line they typed that was not an exit. The menu is
   ended at the login, before anything is typed, with the same line; with
-  several living sleeves the list is shown and nobody is woken. Not put to
+  several living sleeves they are woken in the one played last. Not put to
   the owner: he was shown the first line typed, and this is earlier.
 
 With another connection on the account at the login, the menu is left

@@ -178,12 +178,13 @@ a body an account may not enter ("You don't have permission to puppet
 'NAME'."). That is under every door that wakes a body: stock `ic <name>`, a
 login, the character menu. The out-of-character screen (`Account.at_look`,
 shown by stock `ooc` and by `look` while out of character) leaves archived
-sleeves out, as the list a login shows does (#2614); when every sleeve on the
+sleeves out, as a login does when it picks the sleeve to wake (#4005); when every sleeve on the
 list is archived it is shown as before, since stock Evennia answers an empty
 list with "You don't have a character yet. Use charcreate.". A sleeve that is
 to be woken again is unarchived first. `puppet_object` also notes each body it
 wakes as the account's last (`db._last_puppet`), which is what `ic` with no
-name follows. Stock `ic` notes whatever body it was asked for, refused or not,
+name follows, and what a login follows for an account with several living
+sleeves (#4005). Stock `ic` notes whatever body it was asked for, refused or not,
 so after a refused `ic <archived sleeve>`, `ic` with no name is refused too
 until a living sleeve is named. `look <name>` while out of character still
 shows an archived sleeve's appearance. Whether players keep stock `ooc` and
