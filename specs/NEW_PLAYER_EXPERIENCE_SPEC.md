@@ -218,6 +218,15 @@ when it does not simply succeed:
   the puppet). The error is shown and the menu ends the same way, in the
   sleeve; the choice is not offered again. Not put to the owner.
 
+The website's pages follow the same rule as far as a page can (#4014;
+`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting, "When a submit
+fails"): a body that did not finish is removed, and a sleeve that was
+made stays, with the choice not offered again. A page shows no error
+text of its own (only an error Evennia's `create` reports) and wakes
+nobody; and the first-character form, sent again by an
+account that now has its sleeve, answers with its own lines (the name is
+taken, or the limit).
+
 A staff account that is in the menu because a body it was puppeting died,
 when that body belongs to another account, is owed nothing itself (the
 respawn is recorded on the owning account). If it has a living sleeve of its
@@ -640,11 +649,15 @@ Not covered:
     lock and can wake the player in the sleeve early, as before: the page
     then takes the sleeve off the grid with the player in it, or removes
     it if its build fails, with the pointer to the dead sleeve already
-    cleared;
-  - a page that fails after the body is made, and leaves it
-    (`form_valid` undoes nothing; a respawn card's steps after the build
-    are not undone either): the door that waited then wakes the player in
-    what was left. 📋 UNBUILT (#4014).
+    cleared.
+
+  A page that fails after the body is made is meant to leave a finished
+  sleeve or none (#4014): the first-character form removes a body it
+  could not finish, and a respawn card whose sleeve was made ends with
+  that sleeve, doing again what it does after a build. Where that can
+  still fall short (a step that fails twice, a body that cannot be
+  removed) is listed in `WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`,
+  Submitting, "When a submit fails".
 
   When the page is making a template sleeve for a respawn, the dead
   body's policy record is forfeited all the same: the page reads which
