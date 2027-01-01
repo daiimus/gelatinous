@@ -540,10 +540,11 @@ class Account(DefaultAccount):
         refused before this is asked.
 
         Whether anybody of that account is in the body is not asked
-        here (`_take_back` looks): its name stays on a body after an
-        unclean stop, and after a connection that dropped while the
-        Server was down, and Evennia's own note of whether that account
-        is connected (`is_connected`) says nothing of this body.
+        here (`_take_back` asks each connection): its name stays on a
+        body after a Server that died, and after a connection that
+        dropped while the Server was down. Evennia's own note of whether
+        that account is connected (`is_connected`) says nothing of this
+        body, and neither does the body's list of connection ids.
         """
         other = obj.account
         if other is None or other == self:
@@ -559,59 +560,93 @@ class Account(DefaultAccount):
         Wake *session* in *obj*, a sleeve of this account's own that
         carries *other*'s name (#4011).
 
-        **Nobody of that account in it:** the name was left behind.
-        There is nobody to put out or to tell. The name is taken off and
-        the waking is an ordinary one. (Left on, Evennia refuses the
-        sleeve to its own account for as long as that account is
+        **Who is in the body** is asked of each connection: it is in
+        *obj* when *obj* is the body it has. The body's own list of
+        connections is not enough. It is a list of ids, and after a
+        Server that died under a Portal that stayed up it still lists
+        connections that came back in no body, or went on into another
+        one. Ids on the list that are not in the body are taken off it.
+
+        **No connection of that account in it:** the name was left
+        behind. There is nobody to put out or to tell. The name is taken
+        off and the waking is an ordinary one. (Left on, Evennia refuses
+        the sleeve to its own account for as long as that account is
         connected anywhere.)
 
         **Connections of that account in it:** the sleeve changes hands
         where it stands.
 
-        - A menu or an editor that is open on the body is closed. It
-          would take the first line its own account typed.
-        - Those connections are told why (`MSG_SLEEVE_TAKEN_BACK`), put
-          out, and shown the out-of-character screen.
+        - A menu, an editor or a pager that is open on the body is
+          closed. It would take the first line its own account typed.
+        - Those connections are told why (`MSG_SLEEVE_TAKEN_BACK`) and
+          put out.
         - This account is woken in it. The body's own hooks read the
           mark set here and leave the room out of it
           (`Character.at_post_unpuppet`, `at_post_puppet`).
+        - Those connections are then shown the out-of-character screen.
 
         If that waking is refused or fails, nobody is in the body. It
         then leaves as any body does that its last connection has left:
         off the grid, standing, and the room is told it went vacant. The
         other account is not put back.
         """
-        in_it = list(obj.sessions.all())
-        if not in_it:
-            del obj.account
+        listed = list(obj.sessions.all())
+        theirs = [s for s in listed
+                  if s.puppet == obj and s.account == other]
+        mine = [s for s in listed
+                if s.puppet == obj and s.account == self]
+        for listed_only in listed:
+            if not any(listed_only is s for s in theirs + mine):
+                obj.sessions.remove(listed_only)
+        if not theirs:
+            if mine:
+                obj.account = self
+            else:
+                del obj.account
             super().puppet_object(session, obj)
             return
         obj.ndb.changing_hands = True
         try:
             self._close_what_is_open_on(obj)
             other.msg(MSG_SLEEVE_TAKEN_BACK.format(name=obj.key),
-                      session=in_it)
-            other.unpuppet_object(in_it)
-            for left in in_it:
-                other.msg(other.at_look(target=other.characters,
-                                        session=left), session=left)
+                      session=theirs)
+            other.unpuppet_object(theirs)
+            if mine:
+                # Evennia takes a name off a body only when its last
+                # connection leaves it.
+                obj.account = self
             super().puppet_object(session, obj)
         finally:
             obj.ndb.changing_hands = None
             if not obj.sessions.count():
                 obj.at_post_unpuppet(other)
+            for left in theirs:
+                try:
+                    other.msg(other.at_look(target=other.characters,
+                                            session=left), session=left)
+                except Exception:  # noqa: BLE001 — a courtesy must not undo the waking
+                    logger.log_trace(
+                        f"The out-of-character screen could not be shown "
+                        f"to account #{other.id} (#4011).")
 
     @staticmethod
     def _close_what_is_open_on(obj):
-        """Close a menu and an editor that are open on *obj*: Evennia
-        keeps each on the object that opened it, with a command set
-        that takes every line typed there."""
-        for name, close in (("_evmenu", "close_menu"), ("_eveditor", "quit")):
+        """Close a menu, an editor and a pager that are open on *obj*.
+        Evennia keeps each on the object that opened it (`ndb._evmenu`,
+        `ndb._eveditor`, `ndb._more`), with a command set that takes
+        lines typed there.
+
+        Not found here: an editor opened as persistent, after a reload.
+        Evennia then keeps it as stored attributes and a stored command
+        set, and rebuilds it at the next line typed."""
+        for name, close in (("_evmenu", lambda menu: menu.close_menu()),
+                            ("_eveditor", lambda editor: editor.quit()),
+                            ("_more", lambda pager: pager.page_quit(quiet=True))):
             thing = obj.nattributes.get(name)
             if thing is None:
                 continue
             try:
-                getattr(thing, close)()
+                close(thing)
             except Exception:  # noqa: BLE001 — what it was doing is not ours to finish
                 logger.log_trace(
                     f"Closing {name} on #{obj.id} at a hand-over failed "
