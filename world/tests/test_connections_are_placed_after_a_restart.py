@@ -460,7 +460,7 @@ class WhoElseIsLeftAlone(_Restarted):
     def test_an_account_with_no_sleeve_whose_only_connection_is_in_a_body(self):
         """It has no connection in no body, so there is nobody to place.
         (It has no sleeve to be in, so the body is one it should not be
-        in: #4015.)"""
+        in. A living one is left, as Evennia left it: #4015.)"""
         window = self.opens_the_first_character_menu()
         self.restart()
         window.puppet = self.char1
@@ -473,7 +473,8 @@ class WhoElseIsLeftAlone(_Restarted):
         """The rule for an account with no living sleeve: a menu is not
         opened while one of its connections is in a body. The menu sits
         on the account, and would take that connection's lines too. The
-        window that is out is left as it is (#4015)."""
+        window that is out is left as it is. (An archived body is another
+        matter: the connection is taken out of it, #4015.)"""
         self.opens_the_first_character_menu()
         second = self.log_in()
         self.restart()

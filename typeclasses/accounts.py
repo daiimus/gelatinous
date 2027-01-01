@@ -750,7 +750,7 @@ class Account(DefaultAccount):
           as any sleeve is. The room is told it stirs, unless a
           connection of this account was in the body too: the body's
           arrival hook then takes the waking for a second window
-          joining, and the room is told nothing (#4015).
+          joining, and the room is told nothing.
         - Those connections are then shown the out-of-character screen,
           each its own account's.
 
