@@ -256,6 +256,15 @@ class Staff(_Form):
         self.assertEqual(self.said(response), [SEVERAL])
         self.assertEqual(self.bodies_named("Ilse"), 0)
 
+    def test_with_several_the_one_that_is_dying_is_named(self):
+        # The healthy one is listed first; the line names the dying one.
+        self.a_sleeve("Wilhelmina Brandt I")
+        self.a_sleeve().db.death_processed = True
+        self.assertEqual(self.living(), ["Wilhelmina Brandt I", MADE])
+        response = self.send(first_name="Ilse")
+        self.assertEqual(response["Location"], self.manage)
+        self.assertEqual(self.said(response), [DYING])
+
 
 class OnlyAtTheLimit(_Form):
     """Controls: with a slot free the form is checked and acted on."""
@@ -286,7 +295,8 @@ class OnlyAtTheLimit(_Form):
 
 class ARespawnOwedIsAskedFirst(_Form):
     """An account that is owed a respawn is sent to the respawn choice
-    (#3973), with a living sleeve or without."""
+    (#3973), also when it has a living sleeve. (Without one:
+    test_an_old_manual_form_is_not_taken_when_a_respawn_is_owed.py.)"""
 
     def test_the_stale_page_line_is_what_it_reads(self):
         self.a_sleeve()

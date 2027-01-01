@@ -162,11 +162,15 @@ The web form has no `skintone` or `longdesc` field.
 ## Web Character Creation (`CharacterCreateView.form_valid`)
 
 `CharacterCreateView` (`web/website/views/characters.py`) uses
-`CharacterForm`. When a valid first-character form is submitted,
-`form_valid`:
+`CharacterForm`. Before the form is checked, the submit asks whether the
+account is owed a respawn, and then whether its living sleeves fill its
+slots; either answers the submit there and no form is checked
+(`WEB_RESPAWN_CHARACTER_CREATION_SPEC.md`, Submitting). When a valid
+first-character form is submitted, `form_valid`:
 
-1. Runs a slot check first: `account.active_sleeves` against
-   `settings.MAX_NR_CHARACTERS`.
+1. Asks once more whether the account's living sleeves fill its slots
+   (`living_sleeves_at_the_limit`: `account.active_sleeves` against
+   `settings.MAX_NR_CHARACTERS`), and answers the same way if they do.
 2. Reads `first_name` and `last_name` and composes the key with
    `build_name_from_death_count(..., 1)`.
 3. Creates the character in Limbo (#2) as a staging area. The spawn room is

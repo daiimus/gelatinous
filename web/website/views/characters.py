@@ -541,16 +541,19 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
         dying. Come back in a minute or two to choose your next sleeve.";
         recommended, the same line, on Manage Sleeves. Asked "Shall I
         make the first-character form answer these three cases that
-        way?": "Sure." The line for several living sleeves (staff) was
-        not among the cases: it is what this gives a respawn card.
+        way?": "Sure." Two things follow that were not among the cases:
+        several living sleeves (staff) get the line this gives a respawn
+        card, and a form with a mistake in it is answered like any
+        other, its mistake not shown.
 
-        A respawn choice. Owner, 2026-12-23 (#3931), asked about a player who respawns
-        somewhere else and then submits a card on the page left open: no
-        body is made, they land on Manage Sleeves, and they read the line
-        the telnet menu uses for the same thing (`already_decanted` in
-        commands/charcreate.py). Staff get the same answer instead of a
-        second body: what is asked is whether a respawn is still owed,
-        not whether the account may hold another sleeve.
+        A respawn choice. Owner, 2026-12-23 (#3931), asked about a
+        player who respawns somewhere else and then submits a card on
+        the page left open: no body is made, they land on Manage
+        Sleeves, and they read the line the telnet menu uses for the
+        same thing (`already_decanted` in commands/charcreate.py). Staff
+        get the same answer instead of a second body: what is asked is
+        whether a respawn is still owed, not whether the account may
+        hold another sleeve.
 
         `last_character` is left alone here. The telnet menu clears it at
         this point; it runs on the game's own thread. A page runs on a web
@@ -592,11 +595,14 @@ class CharacterCreateView(OwnCharacters, EvenniaCharacterCreateView):
         
         # Whether the account has its sleeve already was asked before
         # the form was checked (`_submit`, #4008). It is asked again
-        # here because the account's decant lock is not always held
-        # between the two: a submit that has waited `DECANT_LOCK_WAIT`
-        # for it goes on without (`decanting`), and another door can
-        # then make the account's sleeve after the first asking. The
-        # answer is the same one.
+        # here, of a form that has passed its checks, because the
+        # account's decant lock is not always held between the two: a
+        # submit that has waited `DECANT_LOCK_WAIT` for it goes on
+        # without (`decanting`), and another door can then make the
+        # account's sleeve after the first asking. The answer is the
+        # same one. A form that did not pass its checks is not asked
+        # again: without the lock, the second of a double click can
+        # still read the form's own line about the name.
         sleeves = living_sleeves_at_the_limit(account)
         if sleeves:
             return self.already_decanted(self.request, sleeves)
