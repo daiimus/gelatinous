@@ -1081,7 +1081,9 @@ ends with PROJECTED agents.
 paragraphs; this appendix holds the real seams the adapters bind to.*
 
 - **Perception inlet.** NPCs perceive speech through
-  `Character.at_msg_receive(text, from_obj, **kwargs)` — see
+  `Character.at_msg_receive(text, from_obj, **kwargs)`, where `text` is
+  the line, or the line paired with its facts (`line_and_facts` in
+  `world/perception.py`) — see
   `typeclasses/llm_npc.py` (`LLMNpcMixin.at_msg_receive` → reacts to
   addressed/overheard speech, offering it to the post through
   `_handle_directed_speech` before `_classify_speech` decides whether the LLM

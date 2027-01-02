@@ -12,6 +12,7 @@ import world.radio as radio
 from world.radio import (
     SCAN, active_transmit_radio, is_radio, is_scanning, transmit,
 )
+from world.tests._sent import line_of
 
 
 def _radio(on=True, freq="447"):
@@ -77,7 +78,7 @@ class TestDevicePredicates(TestCase):
         cmd.caller = MagicMock(); cmd.caller.ndb.channel = None
         cmd.caller.search.return_value = dev
         cmd.parse(); cmd.func()
-        self.assertIn("isn't a frequency", cmd.caller.msg.call_args.args[0])
+        self.assertIn("isn't a frequency", line_of(cmd.caller.msg.call_args))
         self.assertNotEqual(dev.db.frequency, "banana")
         # loose number stored canonically
         cmd2 = CmdTune(); cmd2.args = "walkie to 912"
@@ -117,7 +118,7 @@ class TestTransmit(TestCase):
                 patch("world.voice.voice_phrase", return_value=None):
             ok = transmit(speaker, "rendezvous at the docks", dev)
         self.assertTrue(ok)
-        line = listener.msg.call_args.args[0]
+        line = line_of(listener.msg.call_args)
         self.assertIn("A voice crackles over the radio", line)
         self.assertIn("rendezvous at the docks", line)
 
@@ -136,7 +137,7 @@ class TestTransmit(TestCase):
                 patch("world.voice.voice_phrase",
                       return_value="speaking Common, in a smoky rasp"):
             transmit(speaker, "long day", dev)
-        line = listener.msg.call_args.args[0]
+        line = line_of(listener.msg.call_args)
         self.assertIn('A voice crackles over the radio: '
                       '|x*speaking Common, in a smoky rasp*|n "long day"',
                       line)
@@ -155,7 +156,7 @@ class TestTransmit(TestCase):
                 patch("world.voice.voice_phrase", return_value=None):
             transmit(speaker, "hi", dev)
         self.assertIn("Roony crackles over the radio",
-                      listener.msg.call_args.args[0])
+                      line_of(listener.msg.call_args))
 
     def test_off_band_radio_does_not_hear(self):
         speaker = _char()
@@ -179,7 +180,7 @@ class TestTransmit(TestCase):
                 patch("world.voice.get_voice_description", return_value="flat"), \
                 patch("world.voice.voice_phrase", return_value=None):
             transmit(speaker, "unit down", dev)
-        self.assertIn("unit down", listener.msg.call_args.args[0])
+        self.assertIn("unit down", line_of(listener.msg.call_args))
 
     def test_scanning_radio_catches_all_bands_tagged(self):
         speaker = _char()
@@ -193,7 +194,7 @@ class TestTransmit(TestCase):
                       return_value="flat"), \
                 patch("world.voice.voice_phrase", return_value=None):
             transmit(speaker, "come in", dev)
-        self.assertIn("[447]", listener.msg.call_args.args[0])   # freq-tagged
+        self.assertIn("[447]", line_of(listener.msg.call_args))   # freq-tagged
 
     def test_deaf_listener_gets_static(self):
         speaker = _char()
@@ -203,7 +204,7 @@ class TestTransmit(TestCase):
                 patch.object(radio, "_log_to_channel"), \
                 patch("world.perception.can_hear", return_value=False):
             transmit(speaker, "secret", dev)
-        line = listener.msg.call_args.args[0]
+        line = line_of(listener.msg.call_args)
         self.assertIn("crackles", line)
         self.assertNotIn("secret", line)
 
@@ -266,7 +267,7 @@ class TestTransmit(TestCase):
         self.assertNotEqual(fragments, "cover the back door")
         self.assertEqual(len(fragments), len("cover the back door"))
         self.assertTrue(any(c.isalpha() for c in fragments))  # ...not all
-        dull_text = dull.msg.call_args.args[0]
+        dull_text = line_of(dull.msg.call_args)
         self.assertIn("mutters something into the radio", dull_text)
         self.assertNotIn("cover", dull_text)
 
@@ -304,7 +305,7 @@ class TestTransmit(TestCase):
             transmit(speaker, "come in", dev)
         holder.msg.assert_called_once()
         bystander.msg.assert_called_once()      # the grille reached them
-        self.assertIn("come in", bystander.msg.call_args.args[0])
+        self.assertIn("come in", line_of(bystander.msg.call_args))
 
     def test_same_room_matching_radio_echoes_the_mutter(self):
         # Decided 2026-07-07 (double render): xmit is a LOW voice — but a
@@ -329,7 +330,7 @@ class TestTransmit(TestCase):
                 patch("world.voice.voice_phrase", return_value=None):
             transmit(speaker, "quiet now", dev)
         friend.msg.assert_called_once()          # the echo arrives
-        self.assertIn("quiet now", friend.msg.call_args.args[0])
+        self.assertIn("quiet now", line_of(friend.msg.call_args))
 
     def test_ground_radio_fans_to_its_room(self):
         # A walkie left on the floor squawks to whoever's in the room —
@@ -351,20 +352,20 @@ class TestTransmit(TestCase):
                 patch("world.voice.voice_phrase", return_value=None):
             transmit(speaker, "anyone there?", dev)
         visitor.msg.assert_called_once()
-        self.assertIn("anyone there?", visitor.msg.call_args.args[0])
+        self.assertIn("anyone there?", line_of(visitor.msg.call_args))
 
     def test_off_device_refuses_transmit(self):
         speaker = _char()
         dev = _radio(on=False, freq="447")
         with patch.object(radio, "_all_powered_radios", return_value=[]):
             self.assertFalse(transmit(speaker, "hi", dev))
-        self.assertIn("switched off", speaker.msg.call_args.args[0])
+        self.assertIn("switched off", line_of(speaker.msg.call_args))
 
     def test_scanning_device_refuses_transmit(self):
         speaker = _char()
         dev = _radio(freq=SCAN)
         self.assertFalse(transmit(speaker, "hi", dev))
-        self.assertIn("sweeping", speaker.msg.call_args.args[0])
+        self.assertIn("sweeping", line_of(speaker.msg.call_args))
 
 
 class TestCommands(TestCase):
@@ -413,7 +414,7 @@ class TestCommands(TestCase):
         cmd.parse()
         cmd.func()
         self.assertIn("no radio worn or in hand",
-                      cmd.caller.msg.call_args.args[0])
+                      line_of(cmd.caller.msg.call_args))
 
     def test_tune_parses_to_and_bare(self):
         from commands.CmdRadio import CmdTune
@@ -454,7 +455,7 @@ class TestCommands(TestCase):
         cmd.caller = MagicMock(); cmd.caller.search.return_value = mast
         cmd.parse(); cmd.func()
         self.assertIn("nothing to switch",
-                      cmd.caller.msg.call_args.args[0])
+                      line_of(cmd.caller.msg.call_args))
 
     def _to_with(self, dev, **on_person):
         """Drive `to <radio> <message>` with the set placed somewhere on
@@ -536,7 +537,7 @@ class TestCommsOrgan(TestCase):
                 patch("world.voice.voice_phrase", return_value=None):
             transmit(speaker, "unit down", dev)
         bot.msg.assert_called_once()
-        self.assertIn("unit down", bot.msg.call_args.args[0])
+        self.assertIn("unit down", line_of(bot.msg.call_args))
 
 
 class TestWitnessGating(TestCase):
@@ -633,4 +634,4 @@ class TestSeatedBoard(TestCase):
                 patch("world.stealth.break_stealth"):
             cmd.func()
         tx.assert_not_called()
-        self.assertIn("take the seat", char.msg.call_args.args[0])
+        self.assertIn("take the seat", line_of(char.msg.call_args))

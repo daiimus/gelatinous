@@ -159,9 +159,12 @@ class LLMNpcMixin:
         # A refusal of our own command ("You have no radio worn or in
         # hand"): the line a player reads on their screen. No speaker, so
         # it is caught before the speaker guard (#2585).
-        from world.perception import REFUSAL
-        if kwargs.get("type") == REFUSAL:
-            self._hear_refusal(text, verb=kwargs.get("verb"))
+        # What the line tells us beyond its words rides in the second
+        # half of the text pair, never as keywords of its own (#4028).
+        from world.perception import REFUSAL, line_and_facts
+        text, facts = line_and_facts(text)
+        if facts.get("type") == REFUSAL:
+            self._hear_refusal(text, verb=facts.get("verb"))
             return True
         speaker = from_obj
         if speaker is None or speaker is self:
@@ -170,27 +173,27 @@ class LLMNpcMixin:
         # words) is OBSERVED cheaply into a buffer — NO LLM call — and consumed
         # on the next reply. This is what keeps the single-threaded model from
         # saturating: poses cost nothing until they ride a turn we're making.
-        speech = kwargs.get("speech")
+        speech = facts.get("speech")
         # Radio traffic (RADIO_COMMS_SPEC §7): delivery already enforced the
         # physical gate (powered tuned device / intact comms organ) and the
         # hearing gate (a deaf listener gets no ``speech``). Distinct from
         # room speech — the source is the AIR, not someone beside us.
-        if kwargs.get("type") == "radio":
-            self._hear_radio(speech, speaker, kwargs)
+        if facts.get("type") == "radio":
+            self._hear_radio(speech, speaker, facts)
             return True
-        if kwargs.get("type") == "pose" and not speech:
+        if facts.get("type") == "pose" and not speech:
             if self.db.llm_driven:
                 self._observe_action(speaker, text)
                 # A wordless pose aimed AT this NPC warrants a reaction (like
                 # directed speech). Ambient poses (not aimed at us) stay
                 # observe-only, so the model never saturates on room chatter.
-                if (kwargs.get("addressed") and llm_enabled()
+                if (facts.get("addressed") and llm_enabled()
                         and not self._is_npc_speaker(speaker)):
                     delay(1.5, self._try_llm_reply, text, speaker, "action")
             return True
         if not speech:
             return True
-        if self._handle_directed_speech(speech, speaker, kwargs):
+        if self._handle_directed_speech(speech, speaker, facts):
             return True
         if self.db.llm_driven and llm_enabled():
             kind = self._classify_speech(speech, speaker)
@@ -212,7 +215,7 @@ class LLMNpcMixin:
         from world import service
         service.receive(self, moved_obj, source_location)
 
-    def _handle_directed_speech(self, speech, speaker, kwargs):
+    def _handle_directed_speech(self, speech, speaker, facts):
         """Service before conversation — the generic intercept (#2350).
 
         Whoever stands a post can be asked to do the job, and what
@@ -242,7 +245,7 @@ class LLMNpcMixin:
             self._note_courtesy(speaker)
             self._acknowledge()
         from world import service
-        addressed = bool(kwargs.get("addressed"))
+        addressed = bool(facts.get("addressed"))
         # An overheard line must be plausibly aimed HERE before the post
         # gets a look at it; the handler applies its own stricter test on
         # top, so table talk about whiskey doesn't get somebody poured one.
@@ -377,7 +380,7 @@ class LLMNpcMixin:
                                 "anyone on this band", "anyone copy",
                                 "does anyone copy")
 
-    def _hear_radio(self, speech, speaker, kwargs):
+    def _hear_radio(self, speech, speaker, facts):
         """A transmission reached this NPC's device. Gate exactly like room
         speech so a busy band can't saturate the model (§7.2):
 
@@ -390,7 +393,7 @@ class LLMNpcMixin:
         if not self.db.llm_driven or not speech:
             return   # no brain to reach, or deaf (delivery sent no words)
         voice = self._radio_voice_handle(speaker)
-        freq = kwargs.get("radio_frequency") or "the air"
+        freq = facts.get("radio_frequency") or "the air"
         # No parenthetical gloss — small RP models copy the "(...)" shape
         # straight into their dialogue (the Rook greeted a caller as
         # "caller (Rook)" after learning it here).
@@ -416,7 +419,7 @@ class LLMNpcMixin:
         broadcast = any(p in low for p in self._RADIO_BROADCAST_PHRASES)
         if self._mentions_self(speech, speaker):
             mode = "radio"                    # named: answer, cooldown-gated
-        elif broadcast and kwargs.get("radio_elected"):
+        elif broadcast and facts.get("radio_elected"):
             mode = "radio"                    # "all units": we're the answerer
         elif broadcast:
             self._observe_action(speaker, overheard)

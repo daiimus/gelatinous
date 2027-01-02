@@ -16,7 +16,7 @@ assumes every caller that asks goes on to dispatch a request.
 
 Three callers in `typeclasses/llm_npc.py` do not:
 
-    :79   if (kwargs.get("addressed") and llm_enabled()
+    :79   if (facts.get("addressed") and llm_enabled()
               and not self._is_npc_speaker(speaker)):
     :87   if self.db.llm_driven and llm_enabled():      # then `_classify_speech`
                                                        # may match neither branch

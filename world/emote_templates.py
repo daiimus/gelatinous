@@ -178,7 +178,7 @@ def _make_social_cmd(
                     solo_template,
                     {"actor": caller},
                     exclude=[caller],
-                    type="pose",
+                    facts={"type": "pose"},
                     from_obj=caller,
                 )
                 return
@@ -209,7 +209,7 @@ def _make_social_cmd(
                 # bartender` -- the shipped command for the same act --
                 # did not, and the two doors disagreed (#3211).
                 addressed_refs=("target",),
-                type="pose",
+                facts={"type": "pose"},
                 from_obj=caller,
             )
 

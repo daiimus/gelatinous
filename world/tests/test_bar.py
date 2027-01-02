@@ -15,10 +15,12 @@ import world.speech as speech
 import typeclasses.bar as barmod
 import world.bar as worldbar
 import typeclasses.llm_npc as llmnpc
+from world.perception import line_and_facts
 
 
 class _Obs:
-    """A minimal listener that records msg kwargs.
+    """A minimal listener that records the facts each msg carried: the
+    second half of the text pair (#4028).
 
     Carries `get_sdesc` and `medical_state` because a pose is delivered
     only to PERCEIVERS now: `world.perception.perceivers` filters room
@@ -38,8 +40,8 @@ class _Obs:
     def get_sdesc(self, *a, **kw):
         return self.name
 
-    def msg(self, *args, **kwargs):
-        self.calls.append(kwargs)
+    def msg(self, text=None, **kwargs):
+        self.calls.append(line_and_facts(text)[1])
 
     def get_display_name(self, looker=None, **kw):
         return self.name
@@ -599,7 +601,7 @@ class TestBartenderReaction(BaseEvenniaTest):
 
     def _call(self, b, speaker, **payload):
         return llmnpc.LLMNpc.at_msg_receive(
-            b, text=None, from_obj=speaker, **payload
+            b, text=(None, payload), from_obj=speaker
         )
 
     def test_addressed_order_fulfils(self):
@@ -702,7 +704,7 @@ class TestBartenderLLMRouting(BaseEvenniaTest):
 
     def _call(self, b, speaker, **payload):
         return llmnpc.LLMNpc.at_msg_receive(
-            b, text=None, from_obj=speaker, **payload
+            b, text=(None, payload), from_obj=speaker
         )
 
     # --- routing through at_msg_receive ---

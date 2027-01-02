@@ -959,7 +959,7 @@ Every room message naming a character renders differently for each observer. Whe
 
 This affects every system that sends messages to rooms: combat, movement, communication, emotes, environmental events.
 
-**The rule.** Every message that names a character goes through `get_display_name(looker)` or `msg_room_identity`. A broadcast that names **only** non-character things (item names, constant prose, direction strings) stays a raw `msg_contents`, since per-observer rendering adds nothing there. The death-curtain filter (`Character._is_social_message`) matches verb substrings (`' says, "'`, `' tells you'`, etc.), not `.key`; that is deliberate and outside per-observer rendering. Adjacent-room sightings (`typeclasses/rooms.py`, `get_adjacent_character_sightings`) show characters in neighbouring rooms anonymously (`"You see a lone figure to the north."`, `"You see a group of people standing to the north."`): at distance you cannot make out details, so they need no recognition.
+**The rule.** Every message that names a character goes through `get_display_name(looker)` or `msg_room_identity`. A broadcast that names **only** non-character things (item names, constant prose, direction strings) stays a raw `msg_contents`, since per-observer rendering adds nothing there. The death-curtain filter (`Character._is_social_message`) goes by the `type` sent beside a line and, for a plain line, by verb substrings (`' says, "'`, `' tells you'`, etc.), not `.key`; that is deliberate and outside per-observer rendering (`EMOTE_POSE_SPEC.md`, Death Filter). Adjacent-room sightings (`typeclasses/rooms.py`, `get_adjacent_character_sightings`) show characters in neighbouring rooms anonymously (`"You see a lone figure to the north."`, `"You see a group of people standing to the north."`): at distance you cannot make out details, so they need no recognition.
 
 ### Phase 2 — Consistency (Impact on Existing Systems)
 
@@ -973,7 +973,8 @@ Exit-traversal announcements are per-observer through `Character.announce_move_f
 - `exclude` lists characters who do not receive it.
 - `pre_resolved_refs` is a snapshot of the shape `{placeholder: {observer: display_name}}`; an observer's entry is used verbatim instead of calling `char.get_display_name(observer)` (§Action Broadcast Sdesc Stability).
 - `acting` names the placeholders whose referent is acting; each is revealed from hiding before the line is sent (#3769). Pass `acting=()` for an announcement that is not an act.
-- `addressed_refs` names the placeholders the line is aimed at; those observers receive `addressed=True` (#3211).
+- `addressed_refs` names the placeholders the line is aimed at; those observers receive the fact `addressed` as true, and everyone else as false (#3211).
+- `from_obj` is who the line is from. `facts` is what the line tells its receiver beyond its words (`{"type": "pose"}`); they are sent in the second half of the text pair, `observer.msg(text=(line, facts))`, and a broadcast with no facts sends the plain line (`EMOTE_POSE_SPEC.md`, Broadcast; #4028).
 - Observers with no connected session and no `at_msg_receive` override are skipped (`_hears_broadcasts`, #2640).
 
 ```python

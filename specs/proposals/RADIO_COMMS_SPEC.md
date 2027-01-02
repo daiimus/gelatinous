@@ -415,8 +415,11 @@ who answers over the air, a fixer who calls a job in, a companion you can
 raise from across the city, secbot chatter on the band — all through the real
 device, all voice-attributed.
 
-In short: delivery attaches the say-rails structured payload (`speech=` for
-hearing listeners only) plus `radio_frequency` / `radio_elected`;
+In short: delivery sends, in the second half of the text pair, the
+say-rails structured payload (`speech`, for hearing listeners only) plus
+`radio_frequency` / `radio_elected`. A player's connection is not sent
+them, so a client beside somebody else's radio is not told its band
+(#4028; `EMOTE_POSE_SPEC.md`, Broadcast);
 `LLMNpcMixin._hear_radio` (`typeclasses/llm_npc.py`) gates it like room
 speech; the `radio` action tool keys the REAL `xmit`. Physical gates hold
 throughout: delivery is the hearing gate, the command refusal is the mute

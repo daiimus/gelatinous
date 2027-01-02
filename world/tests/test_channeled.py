@@ -17,6 +17,7 @@ from world.channeled import (
     begin_channel, interrupt_channel, is_channeling, refuse_if_channeling,
     stop_channel,
 )
+from world.tests._sent import line_of
 
 
 def _actor():
@@ -43,7 +44,7 @@ class TestPrimitive(TestCase):
             begin_channel(a, 10, "t", lambda: None, lambda f: None, key="spraying")
             ok = begin_channel(a, 5, "t2", lambda: None, lambda f: None)
         self.assertFalse(ok)
-        self.assertIn("busy spraying", a.msg.call_args.args[0])
+        self.assertIn("busy spraying", line_of(a.msg.call_args))
 
     def test_completion_fires_and_restores_tell(self):
         a = _actor()
@@ -257,7 +258,7 @@ class TestCleaningChannel(TestCase):
         d.assert_not_called()
         self.assertIsNone(is_channeling(caller))
         self.assertIn("nothing here to clean",
-                      caller.msg.call_args.args[0])
+                      line_of(caller.msg.call_args))
 
 
 class TestTaxonomyWiring(TestCase):
@@ -278,7 +279,7 @@ class TestTaxonomyWiring(TestCase):
         cmd.caller = self._busy()
         cmd.args = "shiv"
         cmd.func()
-        self.assertIn("busy spraying", cmd.caller.msg.call_args.args[0])
+        self.assertIn("busy spraying", line_of(cmd.caller.msg.call_args))
         self.assertEqual(is_channeling(cmd.caller), "spraying")  # intact
 
     def test_xmit_blocked_while_channeling(self):
@@ -288,7 +289,7 @@ class TestTaxonomyWiring(TestCase):
         cmd.args = "hello"
         cmd.parse()
         cmd.func()
-        self.assertIn("busy spraying", cmd.caller.msg.call_args.args[0])
+        self.assertIn("busy spraying", line_of(cmd.caller.msg.call_args))
 
     def test_combat_enrollment_breaks_channel(self):
         from world.combat.utils import add_combatant

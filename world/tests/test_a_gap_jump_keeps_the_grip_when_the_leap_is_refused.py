@@ -33,6 +33,7 @@ from world.combat.constants import (
 from world.combat.utils import get_character_dbref
 from world.consent import grant_trust
 from world.gravity import NDB_FALL_INTENT, NDB_LEAP
+from world.perception import line_and_facts
 
 
 class _AGapWithAHold(EvenniaTest):
@@ -45,7 +46,10 @@ class _AGapWithAHold(EvenniaTest):
         self.roof = self.room1
         self.victim.location = self.roof
         self.said, self.heard = [], []
-        self.jumper.msg = lambda text=None, **kw: self.said.append(str(text))
+        # The line the jumper was told; a refusal comes with its facts
+        # beside it (#4028).
+        self.jumper.msg = lambda text=None, **kw: self.said.append(
+            str(line_and_facts(text)[0]))
         self.victim.msg = lambda text=None, **kw: self.heard.append(str(text))
         self.far = create_object("typeclasses.rooms.Room", key="Far Roof")
         self.gap = self.exit

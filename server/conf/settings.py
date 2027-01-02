@@ -99,6 +99,11 @@ WEBSOCKET_CLIENT_URL = "wss://localhost/ws"
 # to standard Evennia JSON protocol for browser webclient connections.
 WEBSOCKET_PROTOCOL_CLASS = "server.conf.gmcp_websocket.GmcpWebSocketClient"
 
+# The Server's side of a connection. The game's class sends a line to the
+# client without the facts the line carries for NPCs and fixtures (#4028).
+# The Server reads this, so a reload brings it in; the Portal does not.
+SERVER_SESSION_CLASS = "server.conf.serversession.ServerSession"
+
 # Default exit typeclass
 DEFAULT_EXIT_TYPECLASS = "typeclasses.exits.Exit"
 

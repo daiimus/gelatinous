@@ -353,8 +353,8 @@ class CmdWhisper(Command):
             verb="whispers",
         )
         payload = speech_payload(target, caller, speech, addressed=True)
-        target.msg(text=target_text, type="whisper", from_obj=caller,
-                   **payload)
+        target.msg(text=(target_text, {"type": "whisper", **payload}),
+                   from_obj=caller)
         if unseen and get_awareness(target, caller) < SUSPICIOUS:
             # A voice with no visible owner: they know SOMETHING is here.
             set_awareness(target, caller, SUSPICIOUS)
@@ -383,9 +383,9 @@ class CmdWhisper(Command):
             observer.msg(
                 text=(
                     f"{capitalize_first(speaker_name)} whispers"
-                    f" something to {target_name}."
+                    f" something to {target_name}.",
+                    {"type": "whisper"},
                 ),
-                type="whisper",
                 from_obj=caller,
             )
 

@@ -23,6 +23,7 @@ from world.tests._identity_helpers import (
     apparent_uid_for,
     prepare_mock_for_apparent_uid,
 )
+from world.tests._sent import facts_of, line_of
 
 
 # ===================================================================
@@ -176,20 +177,14 @@ class TestMsgRoomIdentity(TestCase):
 
         # Observer who knows both should see assigned names
         self.observer_knows_both.msg.assert_called_once()
-        msg_text = self.observer_knows_both.msg.call_args[1].get(
-            "text", self.observer_knows_both.msg.call_args[0][0]
-            if self.observer_knows_both.msg.call_args[0] else None
-        )
+        msg_text = line_of(self.observer_knows_both.msg.call_args)
         self.assertIn("Jorge", msg_text)
         self.assertIn("Maria", msg_text)
         self.assertIn("with a knife!", msg_text)
 
         # Observer who knows neither should see sdescs
         self.observer_knows_neither.msg.assert_called_once()
-        msg_text2 = self.observer_knows_neither.msg.call_args[1].get(
-            "text", self.observer_knows_neither.msg.call_args[0][0]
-            if self.observer_knows_neither.msg.call_args[0] else None
-        )
+        msg_text2 = line_of(self.observer_knows_neither.msg.call_args)
         self.assertIn("gaunt man", msg_text2)
         self.assertIn("compact woman", msg_text2)
 
@@ -225,8 +220,9 @@ class TestMsgRoomIdentity(TestCase):
 
         self.observer_knows_both.msg.assert_called_once()
 
-    def test_kwargs_passed_through(self):
-        """Extra kwargs (like type) are passed to observer.msg()."""
+    def test_facts_go_in_the_text_pair(self):
+        """Facts (like the line's type) are sent beside the line, in the
+        second half of the text pair, and not as keywords (#4028)."""
         room = _make_room([self.jorge, self.observer_knows_both])
 
         msg_room_identity(
@@ -234,11 +230,12 @@ class TestMsgRoomIdentity(TestCase):
             template="{actor} says something.",
             char_refs={"actor": self.jorge},
             exclude=[self.jorge],
-            type="say",
+            facts={"type": "say"},
         )
 
-        call_kwargs = self.observer_knows_both.msg.call_args[1]
-        self.assertEqual(call_kwargs.get("type"), "say")
+        sent = self.observer_knows_both.msg.call_args
+        self.assertEqual(facts_of(sent), {"type": "say"})
+        self.assertEqual(sorted(sent.kwargs), ["text"])
 
     def test_no_exclude(self):
         """All room contents receive message when exclude is None."""
@@ -264,10 +261,7 @@ class TestMsgRoomIdentity(TestCase):
             exclude=[self.jorge],
         )
 
-        msg_text = self.observer_knows_both.msg.call_args[1].get(
-            "text", self.observer_knows_both.msg.call_args[0][0]
-            if self.observer_knows_both.msg.call_args[0] else None
-        )
+        msg_text = line_of(self.observer_knows_both.msg.call_args)
         self.assertIn("Jorge", msg_text)
         self.assertIn("leaves north.", msg_text)
 
@@ -453,8 +447,7 @@ class TestCmdSay(TestCase):
 
         # Observer should see sdesc-based name
         observer.msg.assert_called_once()
-        call_kwargs = observer.msg.call_args[1]
-        msg_text = call_kwargs.get("text", "")
+        msg_text = line_of(observer.msg.call_args)
         self.assertIn("says,", msg_text)
         self.assertIn("gaunt man", msg_text.lower())
         self.assertIn('"Hello!"', msg_text)
@@ -474,8 +467,7 @@ class TestCmdSay(TestCase):
         )
         self._run_say(jorge, "Hello!", [jorge, observer])
 
-        call_kwargs = observer.msg.call_args[1]
-        msg_text = call_kwargs.get("text", "")
+        msg_text = line_of(observer.msg.call_args)
         self.assertIn("Jorge", msg_text)
         self.assertIn("says,", msg_text)
 
@@ -491,8 +483,7 @@ class TestCmdSay(TestCase):
         )
         self._run_say(jorge, "Hello!", [jorge, observer])
 
-        call_kwargs = observer.msg.call_args[1]
-        self.assertEqual(call_kwargs.get("type"), "say")
+        self.assertEqual(facts_of(observer.msg.call_args).get("type"), "say")
 
     def test_say_no_args(self):
         """Say with no arguments shows help."""
@@ -565,7 +556,7 @@ class TestCmdTo(TestCase):
         self._run_to(jorge, "woman Evening.", [jorge, maria], search_result=maria)
 
         jorge.msg.assert_called_once()
-        actor_msg = jorge.msg.call_args[0][0]
+        actor_msg = line_of(jorge.msg.call_args)
         self.assertIn("You say to", actor_msg)
         self.assertIn('"Evening."', actor_msg)
 
@@ -582,7 +573,7 @@ class TestCmdTo(TestCase):
         self._run_to(jorge, "woman Evening.", [jorge, maria], search_result=maria)
 
         maria.msg.assert_called_once()
-        text = maria.msg.call_args[1].get("text", "")
+        text = line_of(maria.msg.call_args)
         self.assertIn("says to you,", text)
         self.assertIn('"Evening."', text)
 
@@ -605,11 +596,11 @@ class TestCmdTo(TestCase):
         )
 
         alice.msg.assert_called_once()
-        text = alice.msg.call_args[1].get("text", "")
+        text = line_of(alice.msg.call_args)
         self.assertIn("says to", text)
         self.assertNotIn("says to you", text)  # alice isn't the target
         self.assertIn('"Evening."', text)
-        self.assertEqual(alice.msg.call_args[1].get("type"), "say")
+        self.assertEqual(facts_of(alice.msg.call_args).get("type"), "say")
 
     def test_to_bad_usage(self):
         """`to` with no message shows usage."""
@@ -685,7 +676,7 @@ class TestCmdWhisper(TestCase):
 
         # Actor should see whisper to target
         jorge.msg.assert_called_once()
-        actor_msg = jorge.msg.call_args[0][0]
+        actor_msg = line_of(jorge.msg.call_args)
         self.assertIn("You whisper to", actor_msg)
         self.assertIn("Maria", actor_msg)
         self.assertIn("Meet me later.", actor_msg)
@@ -706,8 +697,7 @@ class TestCmdWhisper(TestCase):
         )
 
         maria.msg.assert_called_once()
-        call_kwargs = maria.msg.call_args[1]
-        msg_text = call_kwargs.get("text", "")
+        msg_text = line_of(maria.msg.call_args)
         self.assertIn("whispers to you", msg_text)
         self.assertIn("Secret stuff", msg_text)
 
@@ -731,8 +721,7 @@ class TestCmdWhisper(TestCase):
         )
 
         observer.msg.assert_called_once()
-        call_kwargs = observer.msg.call_args[1]
-        msg_text = call_kwargs.get("text", "")
+        msg_text = line_of(observer.msg.call_args)
         self.assertIn("whispers something to", msg_text)
         self.assertNotIn("Top secret", msg_text)
 
@@ -756,12 +745,10 @@ class TestCmdWhisper(TestCase):
         )
 
         # Check target message type
-        target_kwargs = maria.msg.call_args[1]
-        self.assertEqual(target_kwargs.get("type"), "whisper")
+        self.assertEqual(facts_of(maria.msg.call_args).get("type"), "whisper")
 
         # Check observer message type
-        obs_kwargs = observer.msg.call_args[1]
-        self.assertEqual(obs_kwargs.get("type"), "whisper")
+        self.assertEqual(facts_of(observer.msg.call_args).get("type"), "whisper")
 
     def test_whisper_no_equals(self):
         """Whisper without = shows usage."""
@@ -827,10 +814,10 @@ class TestCmdEmote(TestCase):
         )
         self._run_emote(jorge, "leans against the wall.", [jorge, observer])
 
-        # render_emote sends via keyword args (text=..., type=..., from_obj=...)
+        # render_emote sends observer.msg(text=(line, {"type": "pose", ...}),
+        # from_obj=actor)
         jorge.msg.assert_called_once()
-        call_kwargs = jorge.msg.call_args[1]
-        actor_msg = call_kwargs.get("text", "")
+        actor_msg = line_of(jorge.msg.call_args)
         self.assertIn("Jorge Jackson", actor_msg)
         self.assertIn("leans against the wall.", actor_msg)
 
@@ -847,8 +834,7 @@ class TestCmdEmote(TestCase):
         )
         self._run_emote(jorge, "leans against the wall.", [jorge, observer])
 
-        call_kwargs = observer.msg.call_args[1]
-        msg_text = call_kwargs.get("text", "")
+        msg_text = line_of(observer.msg.call_args)
         # Should see sdesc, capitalized at start of sentence
         self.assertIn("gaunt man", msg_text.lower())
         self.assertIn("leans against the wall.", msg_text)
@@ -870,8 +856,7 @@ class TestCmdEmote(TestCase):
         )
         self._run_emote(jorge, "waves.", [jorge, observer])
 
-        call_kwargs = observer.msg.call_args[1]
-        msg_text = call_kwargs.get("text", "")
+        msg_text = line_of(observer.msg.call_args)
         self.assertIn("Jorge", msg_text)
         self.assertIn("waves.", msg_text)
 
@@ -887,8 +872,7 @@ class TestCmdEmote(TestCase):
         )
         self._run_emote(jorge, "nods.", [jorge, observer])
 
-        call_kwargs = observer.msg.call_args[1]
-        self.assertEqual(call_kwargs.get("type"), "pose")
+        self.assertEqual(facts_of(observer.msg.call_args).get("type"), "pose")
 
     def test_emote_no_args(self):
         """Emote with no arguments shows help."""
@@ -930,8 +914,7 @@ class TestCmdEmote(TestCase):
             jorge, "nods at squat woman.", [jorge, maria, observer]
         )
 
-        obs_kwargs = observer.msg.call_args[1]
-        obs_text = obs_kwargs.get("text", "")
+        obs_text = line_of(observer.msg.call_args)
         # Observer should see assigned name "Maria" for the target
         self.assertIn("Maria", obs_text)
         # Observer should see sdesc for Jorge (actor)
@@ -957,8 +940,7 @@ class TestCmdEmote(TestCase):
             jorge, "nods at squat woman.", [jorge, maria, observer]
         )
 
-        obs_kwargs = observer.msg.call_args[1]
-        obs_text = obs_kwargs.get("text", "")
+        obs_text = line_of(observer.msg.call_args)
         # Both should appear as sdescs
         self.assertIn("gaunt man", obs_text.lower())
         self.assertIn("squat woman", obs_text.lower())
@@ -987,8 +969,7 @@ class TestCmdEmote(TestCase):
             [jorge, maria, observer],
         )
 
-        obs_kwargs = observer.msg.call_args[1]
-        obs_text = obs_kwargs.get("text", "")
+        obs_text = line_of(observer.msg.call_args)
         # Inside speech, "squat woman" should be preserved verbatim
         self.assertIn('"I saw squat woman earlier."', obs_text)
 
@@ -1011,8 +992,7 @@ class TestCmdEmote(TestCase):
         )
 
         # Actor should see "Maria" (their assigned name) for the target
-        jorge_kwargs = jorge.msg.call_args[1]
-        jorge_text = jorge_kwargs.get("text", "")
+        jorge_text = line_of(jorge.msg.call_args)
         self.assertIn("Maria", jorge_text)
         self.assertIn("nods at", jorge_text)
 
@@ -1070,9 +1050,9 @@ class TestCmdDotPose(TestCase):
         self._run_dot_pose(jorge, ".lean back.", [jorge])
 
         # Actor is also an observer in render_dot_pose — find the call
-        # render_dot_pose calls observer.msg(text=..., type="pose", from_obj=actor)
-        call_kwargs = jorge.msg.call_args[1]
-        msg_text = call_kwargs.get("text", "")
+        # render_dot_pose calls observer.msg(text=(line, {"type": "pose", ...}),
+        # from_obj=actor)
+        msg_text = line_of(jorge.msg.call_args)
         self.assertIn("You lean back.", msg_text)
 
     def test_observer_sees_third_person(self):
@@ -1094,8 +1074,7 @@ class TestCmdDotPose(TestCase):
         )
         self._run_dot_pose(jorge, ".lean back.", [jorge, observer])
 
-        call_kwargs = observer.msg.call_args[1]
-        msg_text = call_kwargs.get("text", "")
+        msg_text = line_of(observer.msg.call_args)
         # Observer doesn't know Jorge, sees sdesc
         self.assertIn("gaunt man", msg_text.lower())
         self.assertIn("leans back.", msg_text)
@@ -1122,8 +1101,7 @@ class TestCmdDotPose(TestCase):
         )
         self._run_dot_pose(jorge, ".lean back.", [jorge, observer])
 
-        call_kwargs = observer.msg.call_args[1]
-        msg_text = call_kwargs.get("text", "")
+        msg_text = line_of(observer.msg.call_args)
         self.assertIn("Jorge leans back.", msg_text)
 
     # -- Pronoun transformation --
@@ -1149,12 +1127,10 @@ class TestCmdDotPose(TestCase):
             jorge, ".scratch my jaw.", [jorge, observer]
         )
 
-        actor_kwargs = jorge.msg.call_args[1]
-        actor_text = actor_kwargs.get("text", "")
+        actor_text = line_of(jorge.msg.call_args)
         self.assertIn("your jaw", actor_text)
 
-        obs_kwargs = observer.msg.call_args[1]
-        obs_text = obs_kwargs.get("text", "")
+        obs_text = line_of(observer.msg.call_args)
         self.assertIn("his jaw", obs_text)
 
     # -- Speech passthrough --
@@ -1182,8 +1158,7 @@ class TestCmdDotPose(TestCase):
             [jorge, observer],
         )
 
-        obs_kwargs = observer.msg.call_args[1]
-        obs_text = obs_kwargs.get("text", "")
+        obs_text = line_of(observer.msg.call_args)
         self.assertIn('"Understood."', obs_text)
 
     # -- Speech-first pattern --
@@ -1211,13 +1186,11 @@ class TestCmdDotPose(TestCase):
             [jorge, observer],
         )
 
-        actor_kwargs = jorge.msg.call_args[1]
-        actor_text = actor_kwargs.get("text", "")
+        actor_text = line_of(jorge.msg.call_args)
         self.assertIn('"Get down!"', actor_text)
         self.assertIn("you shout", actor_text)
 
-        obs_kwargs = observer.msg.call_args[1]
-        obs_text = obs_kwargs.get("text", "")
+        obs_text = line_of(observer.msg.call_args)
         self.assertIn('"Get down!"', obs_text)
         # Observer sees capitalized display name or pronoun after speech
         self.assertIn("shout", obs_text.lower())
@@ -1243,8 +1216,7 @@ class TestCmdDotPose(TestCase):
         )
         self._run_dot_pose(jorge, ".lean back.", [jorge, observer])
 
-        obs_kwargs = observer.msg.call_args[1]
-        self.assertEqual(obs_kwargs.get("type"), "pose")
+        self.assertEqual(facts_of(observer.msg.call_args).get("type"), "pose")
 
     def test_passes_from_obj(self):
         """Messages include from_obj=caller for death filter compat."""
@@ -1292,7 +1264,7 @@ class TestCmdDotPose(TestCase):
         cmd.func()
 
         jorge.msg.assert_called_once()
-        msg_text = jorge.msg.call_args[0][0]
+        msg_text = line_of(jorge.msg.call_args)
         self.assertIn("Usage:", msg_text)
 
     # -- No location --
@@ -1360,7 +1332,6 @@ class TestCmdDotPose(TestCase):
         )
 
         # Observer should see Maria's assigned name
-        obs_kwargs = observer.msg.call_args[1]
-        obs_text = obs_kwargs.get("text", "")
+        obs_text = line_of(observer.msg.call_args)
         self.assertIn("Maria", obs_text)
         self.assertIn("nod", obs_text.lower())

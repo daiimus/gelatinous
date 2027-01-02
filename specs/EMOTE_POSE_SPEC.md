@@ -354,8 +354,9 @@ Verb conjugation, article handling (including pluralia tantum), pronoun transfor
 `render_dot_pose(token_stream, actor, location, exclude=None)` (`world/emote.py`) renders the pose once for each perceiver in the room and sends it.
 
 - **Who receives it:** `perceivers(location, exclude_set)` (`world/perception.py`), a character duck-type filter (#2788, #3420, #3530). Most objects standing in live rooms are not characters. A `hasattr(observer, "msg")` check excludes nothing — every typeclassed Evennia object has `.msg` — so do not use one as the filter.
-- **The msg is typed and attributed:** `observer.msg(text=rendered, type="pose", from_obj=actor, **payload)`.
-- **A structured speech payload rides along.** `_extract_speech` pulls any embedded quote and the ids of referenced characters; `world/speech.py` `speech_payload` attaches `speech` (hearing-gated) and `addressed`, so an NPC can tell "posed AT me" from "posed in the room". A wordless pose still carries `addressed` via `payload.setdefault`; `render_emote` carries the same fallback (#2462).
+- **The msg is typed and attributed:** `observer.msg(text=(rendered, {"type": "pose", **payload}), from_obj=actor)`.
+- **A structured speech payload rides along.** `_extract_speech` pulls any embedded quote and the ids of referenced characters; `world/speech.py` `speech_payload` gives `speech` (hearing-gated) and `addressed`, so an NPC can tell "posed AT me" from "posed in the room". A wordless pose still carries `addressed` via `payload.setdefault`; `render_emote` carries the same fallback (#2462).
+- **The facts go in the text pair, never as keywords of their own (#4028).** What a line tells its receiver beyond its words (`type`, `speech`, `addressed`; for a refusal `verb`; for radio `radio_frequency` and `radio_elected`) is the second half of Evennia's text pair, `msg(text=(line, {...}))`. A receiver's `at_msg_receive` reads it with `line_and_facts` (`world/perception.py`). A player's connection is not sent them: `ServerSession.data_out` (`server/conf/serversession.py`) drops the game's facts before any protocol sees them, and lets through only what Evennia itself sends beside a line (`type`, and a channel's `from_channel`). A keyword of its own (`msg(line, type=...)`) is sent on to the connection by Evennia as a message of its own; `world/tests/test_a_line_reaches_the_client_without_its_facts.py` lists the few that are meant to be.
 
 `render_for_observer` renders one observer's string.
 
@@ -478,10 +479,10 @@ The renderer calls the speech hook `process_speech(text, speaker, observer, lang
 
 ## Death Filter
 
-The death filter (`Character.msg` in `typeclasses/characters.py`) passes a dead character only the death curtain, messages from the death-progression script, and messages from staff that are not social. A message is social (`_is_social_message`) when its `type` is say, pose, emote, tell, whisper or ooc, or its text matches a speech pattern. Every other message, with or without a sender, is dropped. The communication commands send with `from_obj` and a `type` (`say` for say and to, `whisper` for whisper, `pose` for dot-pose, emote and the socials), so a dead character receives none of them, from staff included:
+The death filter (`Character.msg` in `typeclasses/characters.py`) passes a dead character only the death curtain, messages from the death-progression script, and messages from staff that are not social. A message is social (`_is_social_message`) when the `type` sent beside its line is say, pose, emote, tell, whisper or ooc. A plain line, sent with nothing beside it, is social when its words match a speech pattern. A line sent with facts is not judged by its words, so a radio line (`type` radio) from staff reaches a dead character whatever it says. Every other message, with or without a sender, is dropped. The communication commands send with `from_obj` and a `type` (`say` for say and to, `whisper` for whisper, `pose` for dot-pose, emote and the socials), so a dead character receives none of them, from staff included:
 
 ```python
-observer.msg(text=rendered_message, type="say")
+observer.msg(text=(rendered_message, {"type": "say"}), from_obj=speaker)
 ```
 
 ---

@@ -26,6 +26,7 @@ from world.tests._identity_helpers import (
     apparent_uid_for,
     prepare_mock_for_apparent_uid,
 )
+from world.tests._sent import facts_of, line_of
 
 
 # ===================================================================
@@ -297,12 +298,7 @@ class TestSocialCmdSolo(TestCase):
         """Observer who doesn't know actor sees sdesc-based message."""
         self._run_cmd("nod")
         self.observer.msg.assert_called_once()
-        msg_text = self.observer.msg.call_args[1].get(
-            "text",
-            self.observer.msg.call_args[0][0]
-            if self.observer.msg.call_args[0]
-            else None,
-        )
+        msg_text = line_of(self.observer.msg.call_args)
         # tall + lean → "gaunt", sdesc_keyword "man"
         self.assertIn("gaunt man", msg_text.lower())
         self.assertIn("nods", msg_text)
@@ -311,8 +307,7 @@ class TestSocialCmdSolo(TestCase):
         """Observer msg kwargs include type='pose'."""
         self._run_cmd("wave")
         self.observer.msg.assert_called_once()
-        kwargs = self.observer.msg.call_args[1]
-        self.assertEqual(kwargs.get("type"), "pose")
+        self.assertEqual(facts_of(self.observer.msg.call_args).get("type"), "pose")
 
     def test_solo_observer_gets_from_obj(self):
         """Observer msg kwargs include from_obj=caller."""
@@ -331,12 +326,7 @@ class TestSocialCmdSolo(TestCase):
     def test_observer_sees_capitalized_sdesc(self):
         """Observer message starts with capitalized sdesc (A gaunt man)."""
         self._run_cmd("frown")
-        msg_text = self.observer.msg.call_args[1].get(
-            "text",
-            self.observer.msg.call_args[0][0]
-            if self.observer.msg.call_args[0]
-            else None,
-        )
+        msg_text = line_of(self.observer.msg.call_args)
         # msg_room_identity auto-capitalizes the first placeholder
         self.assertTrue(
             msg_text.startswith("A gaunt man"),
@@ -438,12 +428,7 @@ class TestSocialCmdTargeted(TestCase):
     def test_targeted_observer_who_knows_both(self):
         """Observer who knows both sees assigned names."""
         self._run_cmd("nod", "maria")
-        msg_text = self.observer_knows_both.msg.call_args[1].get(
-            "text",
-            self.observer_knows_both.msg.call_args[0][0]
-            if self.observer_knows_both.msg.call_args[0]
-            else None,
-        )
+        msg_text = line_of(self.observer_knows_both.msg.call_args)
         self.assertIn("Jorge", msg_text)
         self.assertIn("Maria", msg_text)
         self.assertIn("nods at", msg_text)
@@ -451,12 +436,7 @@ class TestSocialCmdTargeted(TestCase):
     def test_targeted_observer_who_knows_neither(self):
         """Observer who knows neither sees sdescs."""
         self._run_cmd("smile", "maria")
-        msg_text = self.observer_knows_neither.msg.call_args[1].get(
-            "text",
-            self.observer_knows_neither.msg.call_args[0][0]
-            if self.observer_knows_neither.msg.call_args[0]
-            else None,
-        )
+        msg_text = line_of(self.observer_knows_neither.msg.call_args)
         # jorge: tall+lean → gaunt man
         self.assertIn("gaunt man", msg_text.lower())
         # maria: short+athletic → compact woman
@@ -480,8 +460,8 @@ class TestSocialCmdTargeted(TestCase):
     def test_targeted_observer_gets_pose_type(self):
         """Observer msg kwargs include type='pose' for targeted form."""
         self._run_cmd("laugh", "maria")
-        kwargs = self.observer_knows_both.msg.call_args[1]
-        self.assertEqual(kwargs.get("type"), "pose")
+        facts = facts_of(self.observer_knows_both.msg.call_args)
+        self.assertEqual(facts.get("type"), "pose")
 
     def test_targeted_actor_excluded_from_broadcast(self):
         """Actor doesn't receive the room broadcast."""

@@ -420,18 +420,18 @@ def transmit(speaker: Any, message: str, device: Any,
     the staff channel and echoes to every powered radio tuned to that
     frequency (plus any radio in scan mode, which catches all bands)."""
     if not is_powered(device):
-        speaker.msg(f"{device.get_display_name(speaker)} is switched off.",
-                    type=REFUSAL, verb="transmit")
+        speaker.msg((f"{device.get_display_name(speaker)} is switched off.",
+                     {"type": REFUSAL, "verb": "transmit"}))
         return False
     if is_scanning(device):
-        speaker.msg(f"{device.get_display_name(speaker)} is sweeping — "
-                    f"tune it to a frequency before you transmit.",
-                    type=REFUSAL, verb="transmit")
+        speaker.msg((f"{device.get_display_name(speaker)} is sweeping — "
+                     f"tune it to a frequency before you transmit.",
+                     {"type": REFUSAL, "verb": "transmit"}))
         return False
     frequency = frequency_of(device)
     if not frequency:
-        speaker.msg(f"{device.get_display_name(speaker)} isn't tuned to "
-                    f"anything.", type=REFUSAL, verb="transmit")
+        speaker.msg((f"{device.get_display_name(speaker)} isn't tuned to "
+                     f"anything.", {"type": REFUSAL, "verb": "transmit"}))
         return False
 
     speaker.msg(f'You transmit on {frequency}: "{message}"')
@@ -468,8 +468,8 @@ def transmit_organ(speaker: Any, message: str) -> bool:
     so a bot keys up through the identical player command."""
     frequency = comms_organ_frequency(speaker)
     if not frequency:
-        speaker.msg("You have no working comms module to transmit with.",
-                    type=REFUSAL, verb="transmit")
+        speaker.msg(("You have no working comms module to transmit with.",
+                     {"type": REFUSAL, "verb": "transmit"}))
         return False
     speaker.msg(f'You transmit on {frequency}: "{message}"')
     _log_to_channel(speaker, message, frequency)
@@ -784,14 +784,15 @@ def _mutter_into(speaker: Any, message: str) -> None:
                 # The payload carries exactly what THIS listener heard —
                 # an NPC brain reacts to the fragments, not the secret.
                 payload = speech_payload(observer, speaker, caught)
-                observer.msg(text=text, type="say", from_obj=speaker,
-                             **payload)
+                observer.msg(text=(text, {"type": "say", **payload}),
+                             from_obj=speaker)
             else:
                 who = capitalize_first(
                     resolve_speaker_attribution(speaker, observer))
                 observer.msg(
-                    f"{who} mutters something into the radio.",
-                    type="say", from_obj=speaker)
+                    (f"{who} mutters something into the radio.",
+                     {"type": "say"}),
+                    from_obj=speaker)
     except Exception:  # noqa: BLE001 — room render never blocks the air
         pass
 
@@ -804,12 +805,14 @@ def _deliver(speaker: Any, message: str, frequency: str,
     wearing a comms organ hears it once.
 
     Each hearing listener also gets the STRUCTURED speech payload the say
-    rails use (``speech=<words>``, world.speech) plus radio kwargs — so an NPC
-    brain reads one shape regardless of the carrying verb (§7.1). A deaf
-    listener gets the static line and no words. One listener among the
-    LLM-driven receivers is ELECTED (``radio_elected=True``) — the §7.2
-    single-answerer for "all units"-style broadcasts, so a band-wide call
-    can't raise a chorus."""
+    rails use (``speech``, world.speech) plus the radio's own facts
+    (``radio_frequency``, ``radio_elected``), all in the second half of the
+    text pair — so an NPC brain reads one shape regardless of the carrying
+    verb (§7.1), and no connection is sent the band of a radio its screen
+    does not name (#4028). A deaf listener gets the static line and no
+    words. One listener among the LLM-driven receivers is ELECTED
+    (``radio_elected`` true) — the §7.2 single-answerer for "all
+    units"-style broadcasts, so a band-wide call can't raise a chorus."""
     receivers = []   # (listener, tagged, own, grade, clarity), order-stable
     seen = set()
 
@@ -947,10 +950,11 @@ def _deliver(speaker: Any, message: str, frequency: str,
                 # past the edge of coverage: existence, not content
                 source = "Your radio" if own else "A radio nearby"
                 listener.msg(
-                    f"{band}{source} hisses — a voice buried somewhere "
-                    f"in distant static.",
-                    type="radio", from_obj=speaker,
-                    radio_frequency=frequency, radio_elected=False)
+                    (f"{band}{source} hisses — a voice buried somewhere "
+                     f"in distant static.",
+                     {"type": "radio", "radio_frequency": frequency,
+                      "radio_elected": False}),
+                    from_obj=speaker)
                 continue
             heard = message if clarity >= 1.0                 else _obscure_heard(message, clarity)
             payload = {}
@@ -967,13 +971,13 @@ def _deliver(speaker: Any, message: str, frequency: str,
                     sense_radio(listener, heard, speaker, frequency)
                 except Exception:  # noqa: BLE001 — sensing never breaks the net
                     pass
-            listener.msg(_render_radio_line(
+            line = _render_radio_line(
                 speaker, listener, heard, frequency, tagged=tagged,
-                own=own),
-                type="radio", from_obj=speaker,
-                radio_frequency=frequency,
-                radio_elected=(listener is elected),
-                **payload)
+                own=own)
+            listener.msg(
+                (line, {"type": "radio", "radio_frequency": frequency,
+                        "radio_elected": listener is elected, **payload}),
+                from_obj=speaker)
         except Exception:  # noqa: BLE001 — one bad listener never stops the net
             pass
 

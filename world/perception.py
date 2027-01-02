@@ -47,6 +47,28 @@ from world.combat.capacity import SIGHT_OVERRIDE_CONDITION
 REFUSAL = "refusal"
 
 
+def line_and_facts(text: Any) -> tuple[Any, dict]:
+    """What ``msg`` was handed, as the line and the facts sent with it.
+
+    A line that tells its receiver more than its words (what kind of line
+    it is, what was spoken, whether it was aimed at them, the band it came
+    in on) is sent as Evennia's text pair, ``msg(text=(line, {...}))``, the
+    way Evennia's own ``at_say`` sends ``{"type": "say"}``. A receiver's
+    ``at_msg_receive`` reads the second half here. A plain line has no
+    facts.
+
+    Facts are never sent as keywords of their own (``msg(line, type=...)``):
+    Evennia sends every such keyword on to the player's connection as a
+    message of its own, which is how a client standing beside somebody
+    else's radio was told its band (#4028).
+    """
+    if isinstance(text, tuple):
+        line = text[0] if text else None
+        facts = text[1] if len(text) > 1 and isinstance(text[1], dict) else {}
+        return line, facts
+    return text, {}
+
+
 def _read_capacity(char: Any, name: str) -> float | None:
     """Raw body capacity *name* (0.0–1.0) for *char*, or ``None`` if unreadable.
 

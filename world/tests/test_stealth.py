@@ -16,6 +16,7 @@ from world.stealth import (
     active_search, attempt_hide, break_stealth, get_awareness,
     is_hidden_from, passive_check, set_awareness,
 )
+from world.tests._sent import facts_of, line_of
 
 
 def _char(motorics=1, resonance=1, hidden=False, room=None):
@@ -202,7 +203,7 @@ class TestHideCommand(TestCase):
                 patch("world.perception.can_see", return_value=True):
             cmd.func()
         self.assertTrue(caller.db.hidden)
-        self.assertIn("keep track", watcher.msg.call_args.args[0])
+        self.assertIn("keep track", line_of(watcher.msg.call_args))
 
     def test_stash_object(self):
         from commands.CmdStealth import CmdHide
@@ -268,7 +269,7 @@ class TestEmergenceBeat(TestCase):
             set_awareness(tracker, hider, ALERT)
             break_stealth(hider)
         self.assertIn("emerges from concealment",
-                      unaware.msg.call_args.args[0])
+                      line_of(unaware.msg.call_args))
         tracker.msg.assert_not_called()
 
     def test_quiet_break_has_no_emergence(self):
@@ -345,8 +346,8 @@ class TestWhisperStealth(TestCase):
         render.assert_called_once()
         self.assertEqual(render.call_args.kwargs.get("verb"), "whispers")
         # the structured payload reaches the target's msg (NPC brains hear)
-        self.assertEqual(target.msg.call_args.kwargs.get("speech"), "Wakka.")
-        self.assertTrue(target.msg.call_args.kwargs.get("addressed"))
+        self.assertEqual(facts_of(target.msg.call_args).get("speech"), "Wakka.")
+        self.assertTrue(facts_of(target.msg.call_args).get("addressed"))
 
     def test_visible_whisper_leaves_no_awareness_mark(self):
         caller, target = self._pair(hidden=False)

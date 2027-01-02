@@ -139,8 +139,10 @@ class TestAWordlessEmoteStillAddresses(_MaskCase):
         self.assertIn('setdefault("addressed"', source)
 
     def test_a_pointed_emote_marks_the_target(self):
+        from world.perception import line_and_facts
         received = []
-        self.char2.msg = lambda text="", **kw: received.append(kw)
+        self.char2.msg = lambda text="", **kw: received.append(
+            line_and_facts(text)[1])
         from world.emote import render_emote, tokenize_emote
         # Characters only — `room.contents` also holds exits, which have
         # no `get_sdesc`, and production filters to occupants first.
@@ -148,7 +150,7 @@ class TestAWordlessEmoteStillAddresses(_MaskCase):
                      if hasattr(o, "get_sdesc")]
         tokens = tokenize_emote("points at Char2", self.char1, occupants)
         render_emote(tokens, self.char1, self.room1)
-        self.assertTrue(any("addressed" in kw for kw in received),
+        self.assertTrue(any("addressed" in facts for facts in received),
                         f"payloads: {received}")
 
 
