@@ -262,27 +262,30 @@
             }
         }
 
-        var handler = gmcpHandlers[pkg] || gmcpHandlers[pkg.toLowerCase()];
-        if (handler) {
+        var handler = gmcpHandlers.get(pkg) || gmcpHandlers.get(pkg.toLowerCase());
+        if (typeof handler === "function") {
             handler(data);
         }
         // Unknown packages are silently ignored (forward-compatible)
     }
 
-    var gmcpHandlers = {
-        "Core.Ping": function () {
-            if (pingTimestamp > 0) {
-                var rtt = Date.now() - pingTimestamp;
-                pingTimestamp = 0;
-                elLatency.textContent = rtt + "ms";
-            }
-        },
-        "Core.Goodbye": function (data) {
-            var msg = (data && typeof data === "string") ? data : "Server closing connection.";
-            appendSystemMsg(msg, "warning");
+    // The package name comes off the wire, so the handlers are kept in a
+    // Map: it answers only to the names put into it. A plain object also
+    // answers to "constructor", "valueOf" and every other name all objects
+    // carry, and a message with one of those names is not one of ours (#4026).
+    var gmcpHandlers = new Map();
+    gmcpHandlers.set("Core.Ping", function () {
+        if (pingTimestamp > 0) {
+            var rtt = Date.now() - pingTimestamp;
+            pingTimestamp = 0;
+            elLatency.textContent = rtt + "ms";
         }
-        // Future: Char.Vitals, Room.Info, etc.
-    };
+    });
+    gmcpHandlers.set("Core.Goodbye", function (data) {
+        var msg = (data && typeof data === "string") ? data : "Server closing connection.";
+        appendSystemMsg(msg, "warning");
+    });
+    // Future: Char.Vitals, Room.Info, etc.
 
     // ----------------------------------------------------------------
     // Keep-alive & ping via Web Worker
