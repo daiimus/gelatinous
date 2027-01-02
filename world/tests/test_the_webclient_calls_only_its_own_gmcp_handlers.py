@@ -13,20 +13,24 @@ source level, as `test_the_webclient_measures_the_screen_it_has.py` does.
 What the function does with each name was run by hand in a JavaScript shell,
 before and after; the results are recorded on the issue.
 
-It reads the file with its comments taken out, so a comment may say anything.
-In the code it holds three things: the table, the function that takes a name
-off the wire, and the one place that hands that function a frame. There it is
-strict on purpose, and each of these fails it:
+It reads the file with its comments taken out. In the code it holds three
+things: the table, the function that takes a name off the wire, and the one
+place that hands that function a frame. There it is strict on purpose, and
+each of these fails it:
 
 - a use of the table that is not making it, `.get(` or `.set(`;
-- a square bracket anywhere in `handleGMCP`, or the name used again after it
-  has been looked up;
-- a second use of the frame, or of the event, in the socket's message handler,
-  or a second listener for the socket's messages.
+- a square bracket anywhere in `handleGMCP`;
+- a use there of the frame (`raw`) that is not taking it apart, or of the name
+  (`pkg`) that is not setting it or looking it up in the table, so neither
+  can be handed to something else, before the lookup or after it;
+- a second use of the frame, or of the event, in the socket's message handler;
+- a second `ws.onmessage =`, or a `ws.addEventListener("message", ...)`.
 
 It finds the two functions by the file's layout (the closing brace at the
 function's own indent), so re-indenting the file fails it too. It does not
-hold code written to get round it, such as a patched `Map.prototype.get`.
+hold code written to get round it, such as a patched `Map.prototype.get` or a
+listener added under a computed name. Nor does it hold a table entry that is
+not a function: that is not this fault, since such an entry is never called.
 """
 import re
 from pathlib import Path
@@ -43,8 +47,9 @@ def _without_comments(src: str) -> str:
     """JavaScript text with its comments taken out; what is inside quotes is kept.
 
     Good enough for gel.js, not a JavaScript reader: it does not know a
-    regular-expression literal, so one holding a quote, or two slashes in a
-    row, would mislead it. The first test class checks it on a sample.
+    regular-expression literal, so one holding a quote, two slashes in a row,
+    or a slash followed by a star would mislead it. gel.js has none today.
+    The first test class checks it on a sample.
     """
     out = []
     quote = None
@@ -83,14 +88,15 @@ def _function(code: str, opening: str) -> str:
     """From the line `opening` to the first later line that only closes it.
 
     `opening` carries its own indent; the closing line is a brace at that
-    indent, with or without a semicolon.
+    indent, with or without a semicolon. Space left behind by a comment that
+    followed the brace is dropped.
     """
     start = code.index(opening)
     indent = len(opening) - len(opening.lstrip(" "))
     closing = re.compile(r"^ {%d}\};?[ \t]*$" % indent, re.M).search(code, start)
     if closing is None:
         raise AssertionError(f"no closing line found for {opening.strip()!r}")
-    return code[start:closing.end()]
+    return code[start:closing.end()].rstrip(" \t")
 
 
 def _handle_gmcp() -> str:
@@ -184,12 +190,25 @@ class TestANameOffTheWireIsLookedUpInTheMap(TestCase):
         """No square bracket at all: `anything[pkg]` is the fault itself."""
         self.assertNotIn("[", _handle_gmcp())
 
-    def test_the_name_is_not_used_again_after_the_lookup(self):
-        """So it cannot be handed on to something that looks it up elsewhere."""
+    def test_the_name_is_only_set_and_looked_up(self):
+        """Every use of `pkg` is its declaration, setting it from the frame, or a lookup."""
         body = _handle_gmcp()
-        lookup = re.search(rf"{_DECLARE} handler = [^;]*;", body)
-        self.assertIsNotNone(lookup, body)
-        self.assertIsNone(re.search(r"\bpkg\b", body[lookup.end():]), body)
+        self.assertEqual(len(re.findall(_GET, body)), len(re.findall(r"\.get\(", body)))
+        rest = re.sub(_GET, "", body)
+        rest = re.sub(rf"\b{_DECLARE} pkg, data;", "", rest)
+        rest, set_from_frame = re.subn(
+            r"\bpkg = raw(?:\.substring\(0, spaceIdx\))?;", "", rest
+        )
+        self.assertEqual(set_from_frame, 2, body)
+        self.assertIsNone(re.search(r"\bpkg\b", rest), rest)
+
+    def test_the_frame_is_only_taken_apart(self):
+        """Every use of `raw` is the parameter, `indexOf`, `substring`, or `pkg = raw`."""
+        body = _handle_gmcp()
+        rest = body.replace("function handleGMCP(raw) {", "", 1)
+        rest = re.sub(r"\braw\.(?:indexOf|substring)\(", "", rest)
+        rest = re.sub(r"\bpkg = raw;", "", rest)
+        self.assertIsNone(re.search(r"\braw\b", rest), rest)
 
     def test_only_a_function_is_called(self):
         """The one use of the handler is a call inside the check that it is one."""
@@ -224,4 +243,6 @@ class TestATextFrameGoesOnlyThroughHandleGMCP(TestCase):
     def test_the_socket_has_the_one_message_handler(self):
         code = _code()
         self.assertEqual(len(re.findall(r"\bws\.onmessage\s*=", code)), 1)
-        self.assertIsNone(re.search(r"addEventListener\(\s*[\"']message", code))
+        self.assertIsNone(
+            re.search(r"\bws\s*\.\s*addEventListener\(\s*[\"']message", code)
+        )
