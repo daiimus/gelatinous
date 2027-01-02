@@ -479,7 +479,7 @@ The renderer calls the speech hook `process_speech(text, speaker, observer, lang
 
 ## Death Filter
 
-The death filter (`Character.msg` in `typeclasses/characters.py`) passes a dead character only the death curtain, messages from the death-progression script, and messages from staff that are not social. A message is social (`_is_social_message`) when its `type` is say, pose, emote, tell, whisper or ooc, or its text matches a speech pattern. Every other message, with or without a sender, is dropped. The communication commands send with `from_obj` and a `type` (`say` for say and to, `whisper` for whisper, `pose` for dot-pose, emote and the socials), so a dead character receives none of them, from staff included:
+The death filter (`Character.msg` in `typeclasses/characters.py`) passes a dead character only the death curtain, messages from the death-progression script, and messages from staff that are not social. A message is social (`_is_social_message`) when the `type` sent beside its line is say, pose, emote, tell, whisper or ooc. A plain line, sent with nothing beside it, is social when its words match a speech pattern. A line sent with facts is not judged by its words, so a radio line (`type` radio) from staff reaches a dead character whatever it says. Every other message, with or without a sender, is dropped. The communication commands send with `from_obj` and a `type` (`say` for say and to, `whisper` for whisper, `pose` for dot-pose, emote and the socials), so a dead character receives none of them, from staff included:
 
 ```python
 observer.msg(text=(rendered_message, {"type": "say"}), from_obj=speaker)

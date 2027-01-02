@@ -293,11 +293,24 @@ class TestADeadCharacterIsSparedSocialLinesFromStaff(_Heard):
         self.assertEqual(self.told('Speaker says, "hello"'), [])
 
     def test_a_line_sent_with_facts_is_not_judged_by_its_words(self):
-        """As before this change: the patterns are for a plain line. A
-        line that comes as a pair and has no social ``type`` is passed,
-        whatever its words."""
+        """The patterns are for a plain line. A line that comes as a pair
+        and has no social ``type`` is passed, whatever its words. Evennia's
+        own pairs (``msg_contents``, ``help``) were always passed so."""
         handed = self.told(("The blade whispers past.", {}))
         self.assertEqual(len(handed), 1)
+
+    def test_a_radio_line_from_staff_reaches_the_dead_whatever_it_says(self):
+        """The one line this change judges differently. A radio line was a
+        plain line with its type as a keyword, so its words were tried,
+        and a staff transmission that happened to say " whispers" was
+        kept from the dead where every other staff transmission got
+        through. It comes as a pair now and is judged by its type, like
+        the rest."""
+        words = "he whispers a lot"
+        heard = (f'A voice crackles over the radio: "{words}"',
+                 {"type": "radio", "radio_frequency": BAND,
+                  "radio_elected": False, "speech": words})
+        self.assertEqual(len(self.told(heard)), 1)
 
 
 class TestSpeechReachesTheClientAsALine(_Heard):
@@ -456,8 +469,10 @@ class TestNoSendAttachesAKeywordOfItsOwn(TestCase):
     exceptions. A fact for the receiver goes in the text pair:
     ``msg(text=(line, {"type": ...}))``."""
 
-    #: The keywords Evennia's own ``msg`` and ``msg_contents`` take.
-    OURS = {"text", "from_obj", "session", "options", "exclude", "mapping"}
+    #: The keywords Evennia's own ``msg``, ``msg_contents`` and
+    #: ``Command.msg`` take for themselves and do not send on.
+    OURS = {"text", "from_obj", "session", "options", "exclude", "mapping",
+            "raise_funcparse_errors", "to_obj"}
 
     #: file -> keyword -> why it may be sent.
     ALLOWED = {
@@ -537,7 +552,13 @@ class TestNoSendAttachesAKeywordOfItsOwn(TestCase):
         for rel, _line, _names, passes_on in self.sends():
             if passes_on:
                 found[rel] = found.get(rel, 0) + 1
-        self.assertEqual(found, self.PASSES_ON)
+        self.assertEqual(found, self.PASSES_ON, (
+            "A send in one of these files passes on keywords it was given "
+            "(**kwargs), and Evennia sends every keyword it does not know "
+            "on to the player's connection. Put a fact for the receiver in "
+            "the text pair, msg(text=(line, {...})). Change the count in "
+            "PASSES_ON only for a send that does nothing but hand on to "
+            "Evennia what a caller gave it."))
 
     def test_every_exception_is_still_in_use(self):
         used = {}

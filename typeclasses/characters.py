@@ -377,8 +377,8 @@ class Character(
         Args:
             text: What ``msg`` was handed: a line, or a line with the facts
                 sent beside it (``world.perception.line_and_facts``). A
-                line sent with facts is judged by its ``type``. The text
-                patterns are for a plain line, as they always were.
+                line sent with facts beside it is judged by its ``type``
+                alone; a plain line is judged by its words.
             
         Returns:
             bool: True if this is a social message, False otherwise
