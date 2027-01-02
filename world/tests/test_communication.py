@@ -177,20 +177,14 @@ class TestMsgRoomIdentity(TestCase):
 
         # Observer who knows both should see assigned names
         self.observer_knows_both.msg.assert_called_once()
-        msg_text = self.observer_knows_both.msg.call_args[1].get(
-            "text", line_of(self.observer_knows_both.msg.call_args)
-            if self.observer_knows_both.msg.call_args[0] else None
-        )
+        msg_text = line_of(self.observer_knows_both.msg.call_args)
         self.assertIn("Jorge", msg_text)
         self.assertIn("Maria", msg_text)
         self.assertIn("with a knife!", msg_text)
 
         # Observer who knows neither should see sdescs
         self.observer_knows_neither.msg.assert_called_once()
-        msg_text2 = self.observer_knows_neither.msg.call_args[1].get(
-            "text", line_of(self.observer_knows_neither.msg.call_args)
-            if self.observer_knows_neither.msg.call_args[0] else None
-        )
+        msg_text2 = line_of(self.observer_knows_neither.msg.call_args)
         self.assertIn("gaunt man", msg_text2)
         self.assertIn("compact woman", msg_text2)
 
@@ -267,10 +261,7 @@ class TestMsgRoomIdentity(TestCase):
             exclude=[self.jorge],
         )
 
-        msg_text = self.observer_knows_both.msg.call_args[1].get(
-            "text", line_of(self.observer_knows_both.msg.call_args)
-            if self.observer_knows_both.msg.call_args[0] else None
-        )
+        msg_text = line_of(self.observer_knows_both.msg.call_args)
         self.assertIn("Jorge", msg_text)
         self.assertIn("leaves north.", msg_text)
 
@@ -823,7 +814,8 @@ class TestCmdEmote(TestCase):
         )
         self._run_emote(jorge, "leans against the wall.", [jorge, observer])
 
-        # render_emote sends via keyword args (text=..., type=..., from_obj=...)
+        # render_emote sends observer.msg(text=(line, {"type": "pose", ...}),
+        # from_obj=actor)
         jorge.msg.assert_called_once()
         actor_msg = line_of(jorge.msg.call_args)
         self.assertIn("Jorge Jackson", actor_msg)
@@ -1058,7 +1050,8 @@ class TestCmdDotPose(TestCase):
         self._run_dot_pose(jorge, ".lean back.", [jorge])
 
         # Actor is also an observer in render_dot_pose — find the call
-        # render_dot_pose calls observer.msg(text=..., type="pose", from_obj=actor)
+        # render_dot_pose calls observer.msg(text=(line, {"type": "pose", ...}),
+        # from_obj=actor)
         msg_text = line_of(jorge.msg.call_args)
         self.assertIn("You lean back.", msg_text)
 

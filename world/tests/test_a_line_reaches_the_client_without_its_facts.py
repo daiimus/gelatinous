@@ -30,6 +30,9 @@ the websocket is.
 
 The last class reads the source: no send in the game's code attaches a
 keyword of its own, apart from the ones listed there with their reasons.
+It goes by the name a send is called under. It does not see a send reached
+another way (``send = obj.msg`` and then ``send(...)``), or a new wrapper
+that passes keywords on to ``msg`` under a name of its own.
 """
 import ast
 import json
@@ -90,7 +93,7 @@ class TestTheSessionSendsTheLineAlone(TestCase):
         facts = {"speech": "hello", "addressed": True, "verb": "transmit",
                  "radio_frequency": BAND, "radio_elected": False}
         handed = self.handed_on(text=("a line", facts))
-        self.assertEqual(handed, {"text": "a line"})
+        self.assertEqual(handed, {"text": ("a line", {})})
 
     def test_what_evennia_itself_sends_beside_a_line_goes_on(self):
         handed = self.handed_on(
@@ -106,10 +109,26 @@ class TestTheSessionSendsTheLineAlone(TestCase):
 
     def test_a_line_in_several_parts_keeps_its_parts(self):
         handed = self.handed_on(text=("one", "two", {"speech": "hello"}))
-        self.assertEqual(handed, {"text": ("one", "two")})
+        self.assertEqual(handed, {"text": ("one", "two", {})})
         handed = self.handed_on(
             text=("one", "two", {"type": "say", "speech": "hello"}))
         self.assertEqual(handed, {"text": ("one", "two", {"type": "say"})})
+
+    def test_a_pair_with_nothing_of_the_games_goes_on_untouched(self):
+        """Evennia's own pairs: the very same object goes on."""
+        for pair in (("a line", {"type": "look"}), ("a line", {}),
+                     ("a line", {"from_channel": 3, "type": "channel"})):
+            handed = self.handed_on(text=pair)
+            self.assertIs(handed["text"], pair)
+
+    def test_an_empty_line_is_still_a_line(self):
+        """``msg_contents("")`` reaches the session as ``("", {})``, and
+        Evennia sends that as a blank line. A bare ``""`` it would not
+        send at all, so the pair stays a pair."""
+        pair = ("", {})
+        self.assertIs(self.handed_on(text=pair)["text"], pair)
+        handed = self.handed_on(text=("", {"speech": "hello"}))
+        self.assertEqual(handed, {"text": ("", {})})
 
     def test_a_plain_line_goes_on_as_it_is(self):
         self.assertEqual(self.handed_on(text="a line"), {"text": "a line"})
@@ -237,6 +256,48 @@ class TestTheRecorderSeesAKeyword(_Heard):
 
     def test_the_listeners_session_is_the_games_class(self):
         self.assertIsInstance(self.session, ServerSession)
+
+
+class TestADeadCharacterIsSparedSocialLinesFromStaff(_Heard):
+    """The dead-character filter (``Character.msg``) lets staff lines
+    through unless they are social, and knows a social line by the
+    ``type`` sent beside it."""
+
+    def setUp(self):
+        super().setUp()
+        for patcher in (
+                patch.object(type(self.listener), "is_dead",
+                             return_value=True),
+                patch("typeclasses.characters._is_staff", return_value=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def told(self, text):
+        return self.sent(
+            lambda: self.listener.msg(text=text, from_obj=self.speaker))
+
+    def test_control_a_staff_line_that_is_not_social_gets_through(self):
+        handed = self.told(("The server restarts in five minutes.",
+                            {"type": "notice"}))
+        self.assertEqual(len(handed), 1)
+
+    def test_a_pose_sent_with_its_type_is_kept_from_the_dead(self):
+        self.assertEqual(self.told(("Speaker waves.", {"type": "pose"})), [])
+
+    def test_a_say_sent_with_its_type_is_kept_from_the_dead(self):
+        said = ("Speaker asks something.",
+                {"type": "say", "speech": "well?", "addressed": False})
+        self.assertEqual(self.told(said), [])
+
+    def test_a_plain_line_is_still_judged_by_its_words(self):
+        self.assertEqual(self.told('Speaker says, "hello"'), [])
+
+    def test_a_line_sent_with_facts_is_not_judged_by_its_words(self):
+        """As before this change: the patterns are for a plain line. A
+        line that comes as a pair and has no social ``type`` is passed,
+        whatever its words."""
+        handed = self.told(("The blade whispers past.", {}))
+        self.assertEqual(len(handed), 1)
 
 
 class TestSpeechReachesTheClientAsALine(_Heard):
@@ -408,22 +469,28 @@ class TestNoSendAttachesAKeywordOfItsOwn(TestCase):
         },
     }
 
-    #: Files that pass on the keywords they were given (``**kwargs``).
+    #: The sends that pass on the keywords they were given (``**kwargs``):
+    #: file -> how many, so that one more in a listed file is noticed.
     PASSES_ON = {
-        "typeclasses/characters.py": "Character.msg, handing on to Evennia",
-        "world/utils/layout.py": "msg_each_window, a wrapper of msg",
-        "world/combat/debug.py": "the debug channel's own msg",
+        # Character.msg, handing on to Evennia.
+        "typeclasses/characters.py": 4,
+        # msg_each_window and msg_centered, wrappers of msg.
+        "world/utils/layout.py": 3,
+        # The debug channel's own msg.
+        "world/combat/debug.py": 1,
+        # ServerSession.data_out, handing on to Evennia.
+        "server/conf/serversession.py": 1,
     }
 
     #: The calls that send, by the name they are called under.
-    SENDS = ("msg", "msg_contents", "msg_each_window")
+    SENDS = ("msg", "msg_contents", "msg_each_window", "msg_centered",
+             "data_out")
 
     FOLDERS = ("commands", "typeclasses", "world", "server", "web", "scripts")
 
     def sends(self):
-        """Every call of ``msg``, ``msg_contents`` and ``msg_each_window``
-        outside the tests: (file, line, keywords, whether it passes
-        keywords on)."""
+        """Every call under one of the names in ``SENDS``, outside the
+        tests: (file, line, keywords, whether it passes keywords on)."""
         found = []
         for folder in self.FOLDERS:
             for path in sorted((REPO / folder).rglob("*.py")):
@@ -465,10 +532,12 @@ class TestNoSendAttachesAKeywordOfItsOwn(TestCase):
             "receiver in the text pair, msg(text=(line, {...})), or list "
             "the keyword in ALLOWED with its reason."))
 
-    def test_only_the_listed_files_pass_keywords_on(self):
-        files = {rel for rel, _line, _names, passes_on in self.sends()
-                 if passes_on}
-        self.assertEqual(files, set(self.PASSES_ON))
+    def test_only_the_listed_sends_pass_keywords_on(self):
+        found = {}
+        for rel, _line, _names, passes_on in self.sends():
+            if passes_on:
+                found[rel] = found.get(rel, 0) + 1
+        self.assertEqual(found, self.PASSES_ON)
 
     def test_every_exception_is_still_in_use(self):
         used = {}

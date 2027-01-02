@@ -20,8 +20,8 @@ one reason: ``ServerSession.data_out`` below.
 
 from evennia.server.serversession import ServerSession as BaseServerSession
 
-#: What Evennia itself sends beside a line (``{"type": "look"}``, a channel's
-#: ``{"from_channel": id}``), and what its own web protocols read there.
+#: What Evennia itself sends beside a line: ``{"type": "look"}``, and a
+#: channel's ``{"from_channel": id}``.
 EVENNIAS_OWN = ("type", "from_channel")
 
 
@@ -53,7 +53,10 @@ class ServerSession(BaseServerSession):
         it in the frame beside the line. So the game's facts are dropped
         here, once, on the Server side, before any protocol sees them.
         What Evennia itself sends there (``EVENNIAS_OWN``) goes on as
-        Evennia sends it; anything else is the game's and stays here.
+        Evennia sends it; anything else is the game's and stays here. A
+        pair that holds nothing of the game's goes on untouched, and a
+        pair stays a pair, so an empty line is still sent as Evennia
+        sends it.
 
         Keyword Args:
             text (str or tuple): The line, or the line and its facts.
@@ -63,11 +66,9 @@ class ServerSession(BaseServerSession):
         text = kwargs.get("text")
         if (isinstance(text, (tuple, list)) and len(text) > 1
                 and isinstance(text[-1], dict)):
-            line = tuple(text[:-1])
-            kept = {key: value for key, value in text[-1].items()
+            beside = text[-1]
+            kept = {key: value for key, value in beside.items()
                     if key in EVENNIAS_OWN}
-            if kept:
-                kwargs["text"] = (*line, kept)
-            else:
-                kwargs["text"] = line[0] if len(line) == 1 else line
+            if len(kept) != len(beside):
+                kwargs["text"] = (*text[:-1], kept)
         super().data_out(**kwargs)

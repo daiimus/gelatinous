@@ -376,13 +376,15 @@ class Character(
         
         Args:
             text: What ``msg`` was handed: a line, or a line with the facts
-                sent beside it (``world.perception.line_and_facts``)
+                sent beside it (``world.perception.line_and_facts``). A
+                line sent with facts is judged by its ``type``. The text
+                patterns are for a plain line, as they always were.
             
         Returns:
             bool: True if this is a social message, False otherwise
         """
         from world.perception import line_and_facts
-        text, facts = line_and_facts(text)
+        facts = line_and_facts(text)[1]
         # Check for social message indicators
         if isinstance(facts.get('type'), str):
             social_types = ['say', 'pose', 'emote', 'tell', 'whisper', 'ooc']

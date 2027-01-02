@@ -9,7 +9,7 @@ kwargs dict to the whole room, so the targeted form of the eight
 generated social commands could not say who it was aimed at. Adding a
 bare `addressed=True` would have told the entire room the pose was aimed
 at them. So the flag simply was not sent, and `LLMNpcMixin.at_msg_receive`
--- which reacts only when `kwargs.get("addressed")` -- filed every
+-- which reacts only when the line's `addressed` fact is set -- filed every
 targeted wave, nod and bow in the observation buffer and stopped there.
 
 Meanwhile `world/emote.py` computes exactly this per observer, twice
