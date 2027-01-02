@@ -973,7 +973,8 @@ Exit-traversal announcements are per-observer through `Character.announce_move_f
 - `exclude` lists characters who do not receive it.
 - `pre_resolved_refs` is a snapshot of the shape `{placeholder: {observer: display_name}}`; an observer's entry is used verbatim instead of calling `char.get_display_name(observer)` (§Action Broadcast Sdesc Stability).
 - `acting` names the placeholders whose referent is acting; each is revealed from hiding before the line is sent (#3769). Pass `acting=()` for an announcement that is not an act.
-- `addressed_refs` names the placeholders the line is aimed at; those observers receive `addressed=True` (#3211).
+- `addressed_refs` names the placeholders the line is aimed at; those observers receive the fact `addressed` as true, and everyone else as false (#3211).
+- `from_obj` is who the line is from. `facts` is what the line tells its receiver beyond its words (`{"type": "pose"}`); they are sent in the second half of the text pair, `observer.msg(text=(line, facts))`, and a broadcast with no facts sends the plain line (`EMOTE_POSE_SPEC.md`, Broadcast; #4028).
 - Observers with no connected session and no `at_msg_receive` override are skipped (`_hears_broadcasts`, #2640).
 
 ```python

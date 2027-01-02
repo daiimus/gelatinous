@@ -26,6 +26,7 @@ from commands.combat.movement import CmdFlee
 from world.channeled import begin_channel, channel_of
 from world.combat.constants import NDB_AIMED_AT_BY, NDB_COMBAT_HANDLER
 from world.consent import grant_trust
+from world.perception import line_and_facts
 
 BUSY = "You're busy spraying — 'stop' first."
 
@@ -44,7 +45,10 @@ class _AFleer(EvenniaCommandTest):
         self._ear()
 
     def _ear(self):
-        self.fleer.msg = lambda text=None, **kw: self.said.append(str(text))
+        # The line the fleer was told; a refusal comes with its facts
+        # beside it (#4028).
+        self.fleer.msg = lambda text=None, **kw: self.said.append(
+            str(line_and_facts(text)[0]))
         if self.ward is not None:
             self.ward.msg = lambda text=None, **kw: self.told_ward.append(str(text))
 

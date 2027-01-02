@@ -60,10 +60,10 @@ class CraneConsole(AnsweringFixture):
 
     # -- the AnsweringFixture contract -----------------------------------
 
-    def _on_our_band(self, kwargs):
+    def _on_our_band(self, facts):
         from world.radio import same_band
 
-        return same_band(kwargs.get("radio_frequency"), self.CRANE_BAND)
+        return same_band(facts.get("radio_frequency"), self.CRANE_BAND)
 
     def _operator(self):
         """Whoever is on shift here — the console IS the post, so it can
@@ -82,7 +82,7 @@ class CraneConsole(AnsweringFixture):
         except Exception:  # noqa: BLE001 — an unmanned cab is a real answer
             return None
 
-    def _handle(self, speech, speaker, kwargs):
+    def _handle(self, speech, speaker, facts):
         low = speech.lower()
 
         # A read-back is answered, not re-addressed (owner ruling,

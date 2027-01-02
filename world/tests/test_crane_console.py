@@ -37,8 +37,10 @@ class _CraneCase(EvenniaCommandTest):
              mock.patch("world.radio.same_band",
                         return_value=(band == "27.0")):
             self.console.at_msg_receive(
-                type="radio", speech=speech, from_obj=self.char1,
-                radio_frequency=band)
+                text=(None, {"type": "radio", "speech": speech,
+                             "radio_frequency": band}),
+                from_obj=self.char1,
+            )
         return answered
 
 

@@ -41,6 +41,7 @@ from world.tests._identity_helpers import (
     apparent_uid_for,
     prepare_mock_for_apparent_uid,
 )
+from world.tests._sent import facts_of
 
 
 # ===================================================================
@@ -1310,7 +1311,7 @@ class TestRenderDotPose(TestCase):
         tokens = tokenize_dot_pose("lean back.", self.actor)
         render_dot_pose(tokens, self.actor, room)
         call_kwargs = self.observer.msg.call_args[1]
-        self.assertEqual(call_kwargs.get("type"), "pose")
+        self.assertEqual(facts_of(self.observer.msg.call_args).get("type"), "pose")
         self.assertIs(call_kwargs.get("from_obj"), self.actor)
 
     def test_broadcast_skips_non_msg_objects(self) -> None:

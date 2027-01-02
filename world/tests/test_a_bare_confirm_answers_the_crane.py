@@ -68,8 +68,10 @@ class _CraneCase(EvenniaCommandTest):
              mock.patch.object(CraneConsole, "_run_crane") as ran, \
              mock.patch("world.radio.same_band", return_value=True):
             self.console.at_msg_receive(
-                type="radio", speech=speech, from_obj=self.char1,
-                radio_frequency="27.0")
+                text=(None, {"type": "radio", "speech": speech,
+                             "radio_frequency": "27.0"}),
+                from_obj=self.char1,
+            )
         said = " ".join(str(c.args[0]) for c in answered.call_args_list
                         if c.args)
         drove = [c.args[0] for c in ran.call_args_list]

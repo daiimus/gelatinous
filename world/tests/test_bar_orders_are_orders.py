@@ -168,7 +168,10 @@ class TestThanksDoesNotCancelTheOrder(EvenniaTest):
     def _say(self, b, line):
         from typeclasses import llm_npc as llmnpc
         return llmnpc.LLMNpc.at_msg_receive(
-            b, text=None, from_obj=object(), speech=line, addressed=True)
+            b,
+            text=(None, {"speech": line, "addressed": True}),
+            from_obj=object(),
+        )
 
     def test_a_polite_order_reaches_the_service_path(self):
         b = self._bartender()

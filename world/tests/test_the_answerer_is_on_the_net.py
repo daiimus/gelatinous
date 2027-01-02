@@ -39,6 +39,7 @@ from unittest.mock import MagicMock, patch
 
 from world import radio
 from world.radio import transmit
+from world.tests._sent import facts_of, line_of
 
 
 class _Room:
@@ -110,9 +111,9 @@ class TestTheAnswererIsOnTheNet(TestCase):
         out = {}
         for person in room.contents:
             calls = [c for c in person.msg.call_args_list
-                     if "radio_elected" in (c.kwargs or {})]
+                     if "radio_elected" in facts_of(c)]
             if calls:
-                out[person.id] = calls[-1].kwargs["radio_elected"]
+                out[person.id] = facts_of(calls[-1])["radio_elected"]
         return out
 
     # -- the defect ------------------------------------------------
@@ -201,7 +202,7 @@ class TestTheAnswererIsOnTheNet(TestCase):
                 patch("world.perception.can_hear", return_value=False):
             transmit(speaker, "all units, respond", speaker_device)
 
-        line = carrier.msg.call_args_list[-1].args[0]
+        line = line_of(carrier.msg.call_args_list[-1])
         self.assertIn("Your radio", line)
         self.assertNotIn("A radio nearby", line)
 
@@ -222,6 +223,6 @@ class TestTheAnswererIsOnTheNet(TestCase):
             transmit(speaker, "all units, respond", speaker_device)
 
         self.assertIn("A radio nearby",
-                      bystander.msg.call_args_list[-1].args[0])
+                      line_of(bystander.msg.call_args_list[-1]))
         self.assertIn("Your radio",
-                      carrier.msg.call_args_list[-1].args[0])
+                      line_of(carrier.msg.call_args_list[-1]))

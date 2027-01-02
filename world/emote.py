@@ -1022,7 +1022,8 @@ def render_dot_pose(
         # still needs to know — so an action-aware NPC can REACT to a pose
         # directed at it (`.runs a hand up her arm`), not just silently observe.
         payload.setdefault("addressed", addressed)
-        observer.msg(text=rendered, type="pose", from_obj=actor, **payload)
+        observer.msg(text=(rendered, {"type": "pose", **payload}),
+                     from_obj=actor)
 
 
 # =========================================================================
@@ -1174,7 +1175,8 @@ def render_emote(
         # `addressed`. `.point at bartender` was heard; `emote points at
         # the bartender` was not, for want of one line the sibling has.
         payload.setdefault("addressed", addressed)
-        observer.msg(text=rendered, type="pose", from_obj=actor, **payload)
+        observer.msg(text=(rendered, {"type": "pose", **payload}),
+                     from_obj=actor)
 
 
 #: The MUSH thoughtbubble: ``Name thinks . o O ( ... )``.

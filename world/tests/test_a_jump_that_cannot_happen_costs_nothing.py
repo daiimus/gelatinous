@@ -26,6 +26,7 @@ from world.combat.constants import (
 )
 from world.combat.utils import get_character_dbref
 from world.consent import grant_trust
+from world.perception import line_and_facts
 
 
 class _AtTheThreshold(EvenniaTest):
@@ -37,7 +38,10 @@ class _AtTheThreshold(EvenniaTest):
         self.jumper = self.char1
         self.roof = self.room1
         self.said = []
-        self.jumper.msg = lambda text=None, **kw: self.said.append(str(text))
+        # The line the jumper was told; a refusal comes with its facts
+        # beside it (#4028).
+        self.jumper.msg = lambda text=None, **kw: self.said.append(
+            str(line_and_facts(text)[0]))
         self.far = create_object("typeclasses.rooms.Room", key="Far Roof")
         self.way = self.exit
         self.way.key = "south"
@@ -60,7 +64,10 @@ class _AtTheThreshold(EvenniaTest):
         # Rebuild the exit's remembered command set against this instance
         # (a walker would otherwise traverse the instance of its making).
         self.way.at_cmdset_get(force_init=True)
-        self.jumper.msg = lambda text=None, **kw: self.said.append(str(text))
+        # The line the jumper was told; a refusal comes with its facts
+        # beside it (#4028).
+        self.jumper.msg = lambda text=None, **kw: self.said.append(
+            str(line_and_facts(text)[0]))
         if getattr(self, "victim", None) is not None:
             self.victim.msg = lambda text=None, **kw: self.heard.append(str(text))
         if self.other is not None:

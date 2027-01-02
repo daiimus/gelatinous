@@ -10,6 +10,7 @@ from commands.CmdRadio import CmdTransmit
 from world.channeled import refuse_if_channeling
 from world.perception import REFUSAL
 from world.radio import transmit, transmit_organ
+from world.tests._sent import facts_of, line_of
 
 
 def _radio(on=True, freq="447"):
@@ -32,14 +33,13 @@ def _char(worn=None, hands=None):
 
 
 def _refusals(char):
-    return [(call.args[0] if call.args else call.kwargs.get("text"))
-            for call in char.msg.call_args_list
-            if call.kwargs.get("type") == REFUSAL]
+    return [line_of(call) for call in char.msg.call_args_list
+            if facts_of(call).get("type") == REFUSAL]
 
 
 def _verbs(char):
-    return [call.kwargs.get("verb") for call in char.msg.call_args_list
-            if call.kwargs.get("type") == REFUSAL]
+    return [facts_of(call).get("verb") for call in char.msg.call_args_list
+            if facts_of(call).get("type") == REFUSAL]
 
 
 def _xmit(char, line):
@@ -143,5 +143,5 @@ class TestAWorkingTransmitIsNotARefusal(TestCase):
                 patch("world.radio._deliver"):
             self.assertTrue(transmit(c, "hello", dev))
         self.assertEqual(_refusals(c), [])
-        texts = [call.args[0] for call in c.msg.call_args_list if call.args]
+        texts = [line_of(call) for call in c.msg.call_args_list if call.args]
         self.assertTrue(any("You transmit on" in t for t in texts))

@@ -32,12 +32,15 @@ from evennia.utils.test_resources import (EvenniaCommandTest,
                                           EvenniaTest)
 
 from world.identity_utils import msg_room_identity
+from world.perception import line_and_facts
 from typeclasses.llm_npc import LLMNpc
 from world.emote_templates import SOCIAL_COMMANDS
 
 
 class _Recorder:
-    """Captures the kwargs each observer's at_msg_receive actually gets.
+    """Captures the line and the facts each observer's at_msg_receive
+    actually gets. The facts come in the second half of the text pair
+    (#4028).
 
     ``as_hook`` returns a real FUNCTION, and that matters: the audience
     gate asks ``inspect.isfunction`` whether the class overrides the hook,
@@ -53,15 +56,16 @@ class _Recorder:
         calls = self.calls
 
         def at_msg_receive(npc_self, text=None, from_obj=None, **kwargs):
-            calls.append((npc_self, text, kwargs))
+            line, facts = line_and_facts(text)
+            calls.append((npc_self, line, facts))
             return True
 
         return at_msg_receive
 
-    def kwargs_for(self, npc):
-        for who, _text, kw in self.calls:
+    def facts_for(self, npc):
+        for who, _text, facts in self.calls:
             if who is npc:
-                return kw
+                return facts
         return None
 
     def heard(self, npc):
@@ -76,7 +80,7 @@ class AddressedRefsTest(EvenniaTest):
         self.bystander = create_object(LLMNpc, key="drinker",
                                        location=self.room1)
 
-    def _broadcast(self, **extra):
+    def _broadcast(self, addressed_refs=None, **facts):
         rec = _Recorder()
         with patch.object(LLMNpc, "at_msg_receive", rec.as_hook()):
             msg_room_identity(
@@ -84,9 +88,9 @@ class AddressedRefsTest(EvenniaTest):
                 "{actor} waves at {target}.",
                 {"actor": self.char1, "target": self.target},
                 exclude=[self.char1],
-                type="pose",
+                addressed_refs=addressed_refs,
+                facts={"type": "pose", **facts},
                 from_obj=self.char1,
-                **extra,
             )
         return rec
 
@@ -106,14 +110,14 @@ class AddressedRefsTest(EvenniaTest):
     def test_the_named_observer_is_addressed(self):
         rec = self._broadcast(addressed_refs=("target",))
         self.assertTrue(
-            rec.kwargs_for(self.target).get("addressed"),
+            rec.facts_for(self.target).get("addressed"),
             "the one the pose points at was not flagged, so an NPC waved "
             "at can only observe the wave, never answer it")
 
     def test_the_room_is_not_addressed(self):
         # The reason a bare addressed=True was never an option.
         rec = self._broadcast(addressed_refs=("target",))
-        self.assertFalse(rec.kwargs_for(self.bystander).get("addressed"),
+        self.assertFalse(rec.facts_for(self.bystander).get("addressed"),
                          "the whole room was told the pose was aimed at it")
 
     def test_text_still_varies_per_observer(self):
@@ -125,12 +129,12 @@ class AddressedRefsTest(EvenniaTest):
 
     def test_callers_without_addressed_refs_are_untouched(self):
         rec = self._broadcast()
-        for _who, _text, kw in rec.calls:
-            self.assertNotIn("addressed", kw)
+        for _who, _text, facts in rec.calls:
+            self.assertNotIn("addressed", facts)
 
-    def test_an_explicit_addressed_kwarg_still_wins(self):
+    def test_an_explicit_addressed_fact_still_wins(self):
         rec = self._broadcast(addressed_refs=("target",), addressed=False)
-        self.assertFalse(rec.kwargs_for(self.target).get("addressed"))
+        self.assertFalse(rec.facts_for(self.target).get("addressed"))
 
 
 class SocialCommandTest(EvenniaCommandTest):
@@ -160,6 +164,6 @@ class SocialCommandTest(EvenniaCommandTest):
         self.assertTrue(rec.heard(self.npc),
                         "the NPC never heard the wave at all")
         self.assertTrue(
-            rec.kwargs_for(self.npc).get("addressed"),
+            rec.facts_for(self.npc).get("addressed"),
             "`wave at bartender` did not flag the bartender, while "
             "`.waves at bartender` does -- the two pose doors disagree")

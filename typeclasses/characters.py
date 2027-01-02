@@ -358,7 +358,7 @@ class Character(
         if _is_staff(from_obj):
             # Even staff social messages should be blocked for immersion
             # But allow admin command messages through
-            if not self._is_social_message(text, kwargs):
+            if not self._is_social_message(text):
                 return super().msg(text=text, from_obj=from_obj, session=session, **kwargs)
             else:
                 return
@@ -370,21 +370,23 @@ class Character(
         # Block all other messages (social commands, medical, etc.)
         return
         
-    def _is_social_message(self, text, kwargs):
+    def _is_social_message(self, text):
         """
         Determine if this is a social message that should be blocked even for staff.
         
         Args:
-            text: Message text
-            kwargs: Message parameters
+            text: What ``msg`` was handed: a line, or a line with the facts
+                sent beside it (``world.perception.line_and_facts``)
             
         Returns:
             bool: True if this is a social message, False otherwise
         """
+        from world.perception import line_and_facts
+        text, facts = line_and_facts(text)
         # Check for social message indicators
-        if isinstance(kwargs.get('type'), str):
+        if isinstance(facts.get('type'), str):
             social_types = ['say', 'pose', 'emote', 'tell', 'whisper', 'ooc']
-            if kwargs['type'] in social_types:
+            if facts['type'] in social_types:
                 return True
                 
         # Check text patterns for social messages

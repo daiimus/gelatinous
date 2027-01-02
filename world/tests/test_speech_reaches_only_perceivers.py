@@ -21,12 +21,14 @@ from evennia.utils.create import create_object
 from evennia.utils.test_resources import EvenniaCommandTest
 
 from world import speech
+from world.perception import line_and_facts
 
 
 def _recorder(sink):
     """A real `def`, not a Mock: some audience gates inspect callables."""
     def msg(text=None, **kwargs):
-        sink.append((text, kwargs))
+        # The line, and the facts sent beside it (#4028).
+        sink.append(line_and_facts(text))
     return msg
 
 

@@ -16,6 +16,7 @@ from world.radio import (
     _chebyshev, _clarity_for_fraction, _effective_tx_range,
     _reception_fraction,
 )
+from world.tests._sent import facts_of, line_of
 
 
 def _room(x, y, z=0):
@@ -135,9 +136,9 @@ class TestDeliveryByRange(TestCase):
                       return_value=None), \
                 patch("world.voice.voice_phrase", return_value=None):
             radio.transmit(speaker, "meet at the pad", dev)
-        static_kwargs = static_holder.msg.call_args.kwargs
-        self.assertNotIn("speech", static_kwargs)       # existence only
-        self.assertIn("static", static_holder.msg.call_args.args[0])
+        self.assertNotIn(                               # existence only
+            "speech", facts_of(static_holder.msg.call_args))
+        self.assertIn("static", line_of(static_holder.msg.call_args))
         gone_holder.msg.assert_not_called()             # out of the world
 
     def test_fringe_set_hears_fragments(self):
@@ -154,7 +155,7 @@ class TestDeliveryByRange(TestCase):
                 patch("world.voice.voice_phrase", return_value=None):
             radio.transmit(speaker, "cover the back door before they run",
                            dev)
-        heard = fringe_holder.msg.call_args.kwargs.get("speech", "")
+        heard = facts_of(fringe_holder.msg.call_args).get("speech", "")
         self.assertEqual(len(heard),
                          len("cover the back door before they run"))
         self.assertIn("-", heard)                       # letter-dropped
@@ -176,7 +177,7 @@ class TestDeliveryByRange(TestCase):
                       return_value=None), \
                 patch("world.voice.voice_phrase", return_value=None):
             radio.transmit(speaker, "officer down on the far side", dev)
-        heard = far_holder.msg.call_args.kwargs.get("speech", "")
+        heard = facts_of(far_holder.msg.call_args).get("speech", "")
         self.assertEqual(heard, "officer down on the far side")  # clean
 
     def test_wrecked_mast_collapses_coverage(self):

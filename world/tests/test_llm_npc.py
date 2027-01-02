@@ -59,8 +59,10 @@ class TestActionAwareness(TestCase):
         b = self._npc()
         with patch.object(llmnpc, "llm_enabled", return_value=True), \
                 patch.object(llmnpc, "delay") as d:
-            b.at_msg_receive(text="the drifter pisses on the bar",
-                             from_obj=MagicMock(), type="pose")  # not addressed
+            b.at_msg_receive(
+                text=("the drifter pisses on the bar", {"type": "pose"}),
+                from_obj=MagicMock(),
+            )  # not addressed
         d.assert_not_called()   # observed cheaply, NO LLM reaction
         self.assertEqual(b.ndb.action_buffer,
                          ["the drifter pisses on the bar"])
@@ -69,8 +71,11 @@ class TestActionAwareness(TestCase):
         b = self._npc()
         with patch.object(llmnpc, "llm_enabled", return_value=True), \
                 patch.object(llmnpc, "delay") as d:
-            b.at_msg_receive(text="a lean man runs a hand up your arm",
-                             from_obj=MagicMock(), type="pose", addressed=True)
+            b.at_msg_receive(
+                text=("a lean man runs a hand up your arm",
+                      {"type": "pose", "addressed": True}),
+                from_obj=MagicMock(),
+            )
         self.assertIn("a lean man runs a hand up your arm", b.ndb.action_buffer)
         d.assert_called_once()                  # observed AND reacts
         self.assertIn("action", d.call_args.args)
@@ -80,8 +85,10 @@ class TestActionAwareness(TestCase):
         b._is_npc_speaker = lambda s: True      # another NPC posing at us
         with patch.object(llmnpc, "llm_enabled", return_value=True), \
                 patch.object(llmnpc, "delay") as d:
-            b.at_msg_receive(text="the bartender nods at you",
-                             from_obj=MagicMock(), type="pose", addressed=True)
+            b.at_msg_receive(
+                text=("the bartender nods at you", {"type": "pose", "addressed": True}),
+                from_obj=MagicMock(),
+            )
         d.assert_not_called()                   # loop guard: observe, don't react
 
     def test_drain_returns_and_clears(self):
@@ -410,8 +417,10 @@ class TestRadioRepliesAir(TestCase):
             # delivered during the command, as the real msg path does.
             def refuse(cmd):
                 if str(cmd).startswith("xmit"):
-                    b.at_msg_receive(text=self.REFUSAL, from_obj=None,
-                                     type="refusal")
+                    b.at_msg_receive(
+                        text=(self.REFUSAL, {"type": "refusal"}),
+                        from_obj=None,
+                    )
             _bind(b, "at_msg_receive")
             b.execute_cmd.side_effect = refuse
         with patch.object(llmnpc, "parse_turn", return_value=dict(turn)), \
@@ -503,35 +512,43 @@ class TestHearingARefusal(TestCase):
 
     def test_flagged_for_the_turn_in_flight(self):
         b = self._body()
-        b.at_msg_receive(text="The handset is switched off.", from_obj=None,
-                         type="refusal")
+        b.at_msg_receive(
+            text=("The handset is switched off.", {"type": "refusal"}),
+            from_obj=None,
+        )
         self.assertEqual(b.ndb.llm_refused, "The handset is switched off.")
 
     def test_buffered_for_the_next_turn(self):
         b = self._body()
-        b.at_msg_receive(text="The handset is switched off.", from_obj=None,
-                         type="refusal")
+        b.at_msg_receive(
+            text=("The handset is switched off.", {"type": "refusal"}),
+            from_obj=None,
+        )
         b._observe_action.assert_called_once_with(
             None, "You could not: The handset is switched off.")
 
     def test_not_a_reply_trigger(self):
         b = self._body()
-        b.at_msg_receive(text="The handset is switched off.", from_obj=None,
-                         type="refusal")
+        b.at_msg_receive(
+            text=("The handset is switched off.", {"type": "refusal"}),
+            from_obj=None,
+        )
         b._try_llm_reply.assert_not_called()
         b._classify_speech.assert_not_called()
 
     def test_a_scripted_body_only_flags(self):
         b = self._body(llm_driven=False)
-        b.at_msg_receive(text="The handset is switched off.", from_obj=None,
-                         type="refusal")
+        b.at_msg_receive(
+            text=("The handset is switched off.", {"type": "refusal"}),
+            from_obj=None,
+        )
         self.assertEqual(b.ndb.llm_refused, "The handset is switched off.")
         b._observe_action.assert_not_called()
 
     def test_a_tuple_text_is_read(self):
         b = self._body()
-        b.at_msg_receive(text=("Transmit what?", {}), from_obj=None,
-                         type="refusal")
+        b.at_msg_receive(text=("Transmit what?", {"type": "refusal"}),
+                         from_obj=None)
         self.assertEqual(b.ndb.llm_refused, "Transmit what?")
 
     def test_a_refused_transmit_raises_the_comms_goal(self):
@@ -540,18 +557,22 @@ class TestHearingARefusal(TestCase):
         b = self._body()
         b.db.soul_comms_pending = None
         with patch("world.souls.comms.wants_comms", return_value=True):
-            b.at_msg_receive(text="You have no radio worn or in hand to "
-                                  "transmit with.", from_obj=None,
-                             type="refusal", verb="transmit")
+            b.at_msg_receive(
+                text=("You have no radio worn or in hand to transmit with.",
+                      {"type": "refusal", "verb": "transmit"}),
+                from_obj=None,
+            )
         self.assertIs(b.db.soul_comms_pending, True)
 
     def test_no_set_to_ready_raises_nothing(self):
         b = self._body()
         b.db.soul_comms_pending = None
         with patch("world.souls.comms.wants_comms", return_value=False):
-            b.at_msg_receive(text="You have no radio worn or in hand to "
-                                  "transmit with.", from_obj=None,
-                             type="refusal", verb="transmit")
+            b.at_msg_receive(
+                text=("You have no radio worn or in hand to transmit with.",
+                      {"type": "refusal", "verb": "transmit"}),
+                from_obj=None,
+            )
         self.assertIsNone(b.db.soul_comms_pending)
 
     def test_another_verbs_refusal_does_not(self):
@@ -559,10 +580,15 @@ class TestHearingARefusal(TestCase):
         b = self._body()
         b.db.soul_comms_pending = None
         with patch("world.souls.comms.wants_comms", return_value=True):
-            b.at_msg_receive(text="The handset has nothing to switch.",
-                             from_obj=None, type="refusal", verb="toggle")
-            b.at_msg_receive(text="You're busy operating — 'stop' first.",
-                             from_obj=None, type="refusal")
+            b.at_msg_receive(
+                text=("The handset has nothing to switch.",
+                      {"type": "refusal", "verb": "toggle"}),
+                from_obj=None,
+            )
+            b.at_msg_receive(
+                text=("You're busy operating — 'stop' first.", {"type": "refusal"}),
+                from_obj=None,
+            )
         self.assertIsNone(b.db.soul_comms_pending)
 
 

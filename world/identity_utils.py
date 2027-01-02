@@ -134,7 +134,8 @@ def msg_room_identity(
     pre_resolved_refs: dict[str, dict] | None = None,
     addressed_refs: tuple[str, ...] | None = None,
     acting: tuple[str, ...] = ("actor",),
-    **kwargs,
+    from_obj: Any = None,
+    facts: dict | None = None,
 ) -> None:
     """Send an identity-aware message to all observers in a room.
 
@@ -183,8 +184,8 @@ def msg_room_identity(
             the live ``get_display_name`` lookup.
         addressed_refs: Placeholder names whose referent this message is
             aimed AT, e.g. ``("target",)``.  Those observers -- and only
-            those -- receive ``addressed=True``; everyone else receives
-            ``addressed=False``.  Without this the same kwargs dict goes
+            those -- receive the fact ``addressed`` as true; everyone else
+            receives it as false.  Without this the same facts go
             to the whole room, so the one person a pose points at cannot
             be told apart from the audience, and an NPC waved at can only
             ever observe the wave rather than answer it (#3211).
@@ -192,10 +193,15 @@ def msg_room_identity(
             This mirrors what ``world/emote.py`` already computes per
             observer for dot-poses and ``emote`` (``id(observer) in
             referenced``); the two pose doors disagreed only because this
-            one had no way to say it.  An ``addressed`` passed directly in
-            ``**kwargs`` still wins, so existing callers are untouched.
-        **kwargs: Extra keyword arguments passed through to each
-            ``observer.msg()`` call (e.g. ``type="say"``).
+            one had no way to say it.  An ``addressed`` given directly in
+            *facts* still wins.
+        from_obj: Who the line is from, handed to each ``observer.msg()``.
+        facts: What the line tells its receiver beyond its words (e.g.
+            ``{"type": "pose"}``).  They go in the second half of the
+            text pair, ``observer.msg(text=(line, facts))``, where a
+            receiver's ``at_msg_receive`` reads them
+            (`world.perception.line_and_facts`) and no connection is sent
+            them (#4028).  A broadcast with no facts sends the plain line.
 
     Example::
 
@@ -228,7 +234,8 @@ def msg_room_identity(
         who = char_refs.get(ref)
         if who is not None:
             addressed_ids.add(id(who))
-    vary_addressed = bool(addressed_ids) and "addressed" not in kwargs
+    facts = dict(facts) if facts else {}
+    vary_addressed = bool(addressed_ids) and "addressed" not in facts
 
     # Plan the substitution ONCE, per OCCURRENCE rather than per name.
     #
@@ -305,8 +312,13 @@ def msg_room_identity(
             )
             parts.append(segments[index + 1])
 
+        text: Any = "".join(parts)
         if vary_addressed:
-            observer.msg(text="".join(parts),
-                         addressed=id(observer) in addressed_ids, **kwargs)
+            text = (text, {**facts,
+                           "addressed": id(observer) in addressed_ids})
+        elif facts:
+            text = (text, dict(facts))
+        if from_obj is None:
+            observer.msg(text=text)
         else:
-            observer.msg(text="".join(parts), **kwargs)
+            observer.msg(text=text, from_obj=from_obj)

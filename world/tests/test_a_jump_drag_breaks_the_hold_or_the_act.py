@@ -36,6 +36,7 @@ from world.combat.constants import (
     NDB_COMBAT_HANDLER,
 )
 from world.combat.utils import get_character_dbref
+from world.perception import line_and_facts
 
 
 class _Room:
@@ -61,7 +62,10 @@ class _EdgeDrag(EvenniaTest):
         self.roof = self.room1
         self.victim.location = self.roof
         self.said, self.heard = [], []
-        self.jumper.msg = lambda text=None, **kw: self.said.append(str(text))
+        # The line the jumper was told; a refusal comes with its facts
+        # beside it (#4028).
+        self.jumper.msg = lambda text=None, **kw: self.said.append(
+            str(line_and_facts(text)[0]))
         self.victim.msg = lambda text=None, **kw: self.heard.append(str(text))
         self.street = create_object("typeclasses.rooms.Room", key="Test Street")
         self.handler = mock.MagicMock()

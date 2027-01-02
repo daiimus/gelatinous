@@ -13,7 +13,10 @@ near-duplicate ones. This module is that channel. It owns:
     hearing listener's ``msg``, so reaction code (an NPC's ``at_msg_receive``)
     reads one shape regardless of which verb carried the words.
 
-The payload travels as ``msg(..., speech=<words>, addressed=<bool>)``:
+The payload travels in the second half of the text pair,
+``msg(text=(line, {"type": "say", "speech": <words>, "addressed": <bool>}))``,
+where a receiver reads it with :func:`world.perception.line_and_facts` and no
+connection is sent it (#4028):
 
   - ``speech`` — the raw spoken words. Delivered only to listeners who can hear
     the speaker; a deaf listener receives no words to react to.
@@ -55,11 +58,12 @@ def visible_voice_flavor(speaker):
 
 
 def speech_payload(observer, speaker, words, *, addressed=False):
-    """The structured speech kwargs to attach to a listener's ``msg``.
+    """The structured speech facts to send with a listener's line.
 
     Empty (no payload) when there are no words, the listener is the speaker, or
     the listener can't hear — a deaf NPC shouldn't react to content it never
-    received. Otherwise ``{"speech": words, "addressed": bool}``.
+    received. Otherwise ``{"speech": words, "addressed": bool}``. The caller
+    puts them in the second half of the text pair, beside the line's ``type``.
     """
     if not words or observer is speaker:
         return {}
@@ -133,4 +137,5 @@ def broadcast_speech(speaker, speech, location, *, target=None, speech_type="say
         payload = speech_payload(
             observer, speaker, speech, addressed=(observer is target)
         )
-        observer.msg(text=text, type=speech_type, from_obj=speaker, **payload)
+        observer.msg(text=(text, {"type": speech_type, **payload}),
+                     from_obj=speaker)

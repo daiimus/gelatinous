@@ -33,6 +33,7 @@ from evennia import create_object
 from evennia.utils.test_resources import EvenniaTest
 
 from world import radio as R
+from world.perception import line_and_facts
 
 
 class TestAPoweredConsoleHearsTraffic(EvenniaTest):
@@ -50,7 +51,8 @@ class TestAPoweredConsoleHearsTraffic(EvenniaTest):
         heard = self.heard
 
         def spy(inner_self, text=None, from_obj=None, **kwargs):
-            heard.append((str(text), kwargs.get("type")))
+            line, facts = line_and_facts(text)
+            heard.append((str(line), facts.get("type")))
             return original(inner_self, text=text, from_obj=from_obj, **kwargs)
 
         self.addCleanup(setattr, type(self.console), "at_msg_receive",

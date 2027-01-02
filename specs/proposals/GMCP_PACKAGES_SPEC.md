@@ -14,6 +14,12 @@ TEXT frame a GMCP client receives is a bare `logged_in` at login, from
 `session.msg(logged_in={})` in `Account.at_post_login`
 (`typeclasses/accounts.py`).
 
+Evennia sends every keyword of a `msg` call that it does not know to the
+client as a frame of its own, which is how a package will be sent. It is
+also why nothing else may be a keyword: what a line carries for NPCs (the
+words, who it was aimed at, a radio's band) goes in the text pair and is
+dropped before the client (#4028; `EMOTE_POSE_SPEC.md`, Broadcast).
+
 ### The wire contract
 
 Gelatinous speaks the `gmcp.mudstandards.org` WebSocket subprotocol through

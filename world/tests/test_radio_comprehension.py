@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 import typeclasses.llm_npc as llmnpc
 import world.radio as radio
 from world.radio import transmit, transmit_organ
+from world.tests._sent import facts_of, line_of
 
 
 def _bind(b, name):
@@ -58,10 +59,10 @@ class TestDeliveryPayload(TestCase):
     def test_hearing_listener_gets_speech_payload(self):
         heard = _radio(freq="447")
         self._tx([heard], "rendezvous at the docks")
-        kwargs = heard.location.msg.call_args.kwargs
-        self.assertEqual(kwargs["speech"], "rendezvous at the docks")
-        self.assertEqual(kwargs["type"], "radio")
-        self.assertEqual(kwargs["radio_frequency"], "447")
+        facts = facts_of(heard.location.msg.call_args)
+        self.assertEqual(facts["speech"], "rendezvous at the docks")
+        self.assertEqual(facts["type"], "radio")
+        self.assertEqual(facts["radio_frequency"], "447")
 
     def test_deaf_listener_gets_no_words(self):
         speaker = _speaker()
@@ -73,19 +74,20 @@ class TestDeliveryPayload(TestCase):
                 patch.object(radio, "_log_to_channel"), \
                 patch("world.perception.can_hear", return_value=False):
             transmit(speaker, "secret", dev)
-        kwargs = heard.location.msg.call_args.kwargs
-        self.assertNotIn("speech", kwargs)   # static, no content to react to
+        facts = facts_of(heard.location.msg.call_args)
+        self.assertEqual(facts.get("type"), "radio")    # it did arrive
+        self.assertNotIn("speech", facts)   # static, no content to react to
 
     def test_exactly_one_llm_listener_is_elected(self):
         a, b = _radio(freq="447", holder_id=10), _radio(freq="447", holder_id=20)
         a.location.db.llm_driven = True
         b.location.db.llm_driven = True
         self._tx([a, b])
-        elected = [r.location.msg.call_args.kwargs["radio_elected"]
+        elected = [facts_of(r.location.msg.call_args)["radio_elected"]
                    for r in (a, b)]
         self.assertEqual(sorted(elected), [False, True])
         # deterministic: the lowest id answers
-        self.assertTrue(a.location.msg.call_args.kwargs["radio_elected"])
+        self.assertTrue(facts_of(a.location.msg.call_args)["radio_elected"])
 
 
 class TestTransmitOrgan(TestCase):
@@ -102,7 +104,7 @@ class TestTransmitOrgan(TestCase):
         char = _speaker()
         with patch.object(radio, "comms_organ_frequency", return_value=None):
             self.assertFalse(transmit_organ(char, "hello?"))
-        self.assertIn("no working comms", char.msg.call_args.args[0])
+        self.assertIn("no working comms", line_of(char.msg.call_args))
 
     def test_xmit_command_falls_back_to_organ(self):
         from commands.CmdRadio import CmdTransmit
@@ -199,9 +201,12 @@ class TestHearRadio(TestCase):
         b = self._npc()
         b._hear_radio = MagicMock()
         _bind(b, "at_msg_receive")
-        b.at_msg_receive(text="[447] A flat voice crackles...",
-                         from_obj=MagicMock(), type="radio",
-                         speech="come in", radio_frequency="447")
+        b.at_msg_receive(
+            text=("[447] A flat voice crackles...",
+                  {"type": "radio", "speech": "come in",
+                   "radio_frequency": "447"}),
+            from_obj=MagicMock(),
+        )
         b._hear_radio.assert_called_once()
 
 
@@ -238,8 +243,10 @@ class TestRadioTool(TestCase):
         _bind(b, "_hear_refusal")
         _bind(b, "at_msg_receive")
         b.execute_cmd.side_effect = lambda cmd: b.at_msg_receive(
-            text="You have no radio worn or in hand to transmit with.",
-            from_obj=None, type="refusal")
+            text=("You have no radio worn or in hand to transmit with.",
+                  {"type": "refusal"}),
+            from_obj=None,
+        )
         b._handle_action_tool("radio", '"Unit responding."', MagicMock())
         b.execute_cmd.assert_called_once_with("xmit Unit responding.")
         self.assertEqual(b.ndb.llm_refused, None)   # consumed by the transmit

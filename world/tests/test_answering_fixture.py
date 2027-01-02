@@ -39,7 +39,8 @@ class TestTheStandardGates(EvenniaCommandTest):
     def _hear(self, speech, speaker=None, **kw):
         payload = {"type": "radio", "speech": speech}
         payload.update(kw)
-        self.station.at_msg_receive(from_obj=speaker or self.char1, **payload)
+        self.station.at_msg_receive(text=(None, payload),
+                                    from_obj=speaker or self.char1)
         return self.station.db.heard
 
     def test_a_transmission_reaches_the_handler(self):
@@ -91,7 +92,9 @@ class TestTheStandardGates(EvenniaCommandTest):
                                side_effect=RuntimeError("boom")):
             self.assertTrue(
                 self.station.at_msg_receive(
-                    type="radio", speech="x", from_obj=self.char1))
+                    text=(None, {"type": "radio", "speech": "x"}),
+                    from_obj=self.char1,
+                ))
 
 
 class TestCooldown(EvenniaCommandTest):

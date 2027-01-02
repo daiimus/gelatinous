@@ -844,22 +844,26 @@ class AnsweringFixture(Radio):
 
     def at_msg_receive(self, text=None, from_obj=None, **kwargs):
         try:
-            self._maybe_answer(from_obj, kwargs)
+            # What came with the line (its type, the words, the band)
+            # rides in the second half of the text pair (#4028).
+            from world.perception import line_and_facts
+            _line, facts = line_and_facts(text)
+            self._maybe_answer(from_obj, facts)
         except Exception:  # noqa: BLE001 — never break radio delivery
             pass
         return True
 
-    def _maybe_answer(self, speaker, kwargs):
-        if kwargs.get("type") != "radio":
+    def _maybe_answer(self, speaker, facts):
+        if facts.get("type") != "radio":
             return
-        speech = kwargs.get("speech")
+        speech = facts.get("speech")
         if not speech or speaker is None or speaker is self:
             return
         if self._is_machine(speaker):
             return
-        if not self._on_our_band(kwargs):
+        if not self._on_our_band(facts):
             return
-        self._handle(speech, speaker, kwargs)
+        self._handle(speech, speaker, facts)
 
     @staticmethod
     def _is_machine(speaker):
@@ -885,12 +889,12 @@ class AnsweringFixture(Radio):
         return (isinstance(speaker, AnsweringFixture)
                 or getattr(db, "is_base_station", None) is True)
 
-    def _on_our_band(self, kwargs):
+    def _on_our_band(self, facts):
         """Default: any band this station can hear. Override to pin a
         station to one working frequency."""
         return True
 
-    def _handle(self, speech, speaker, kwargs):
+    def _handle(self, speech, speaker, facts):
         """What this station does with a transmission. Subclass hook."""
         raise NotImplementedError
 
