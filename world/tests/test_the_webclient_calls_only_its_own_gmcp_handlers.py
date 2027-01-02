@@ -13,11 +13,20 @@ source level, as `test_the_webclient_measures_the_screen_it_has.py` does.
 What the function does with each name was run by hand in a JavaScript shell,
 before and after; the results are recorded on the issue.
 
-What a test of this kind can hold is the one function that takes a name off
-the wire, the table it reads and the one place that calls it. It is strict
-there on purpose: any mention of the table that is not `new Map()`, `.get(`
-or `.set(`, and any square bracket inside `handleGMCP`, fails it, a comment
-included. It cannot stop new code somewhere else from doing the same thing.
+It reads the file with its comments taken out, so a comment may say anything.
+In the code it holds three things: the table, the function that takes a name
+off the wire, and the one place that hands that function a frame. There it is
+strict on purpose, and each of these fails it:
+
+- a use of the table that is not making it, `.get(` or `.set(`;
+- a square bracket anywhere in `handleGMCP`, or the name used again after it
+  has been looked up;
+- a second use of the frame, or of the event, in the socket's message handler,
+  or a second listener for the socket's messages.
+
+It finds the two functions by the file's layout (the closing brace at the
+function's own indent), so re-indenting the file fails it too. It does not
+hold code written to get round it, such as a patched `Map.prototype.get`.
 """
 import re
 from pathlib import Path
@@ -27,98 +36,164 @@ GEL = Path(__file__).resolve().parents[2] / "web" / "static" / "webclient" / "js
 
 #: One lookup in the table: by the name as sent, or by its lower-case form.
 _GET = r"gmcpHandlers\.get\(pkg(?:\.toLowerCase\(\))?\)"
+_DECLARE = r"(?:var|let|const)"
 
 
-def _source() -> str:
-    return GEL.read_text(encoding="utf-8")
+def _without_comments(src: str) -> str:
+    """JavaScript text with its comments taken out; what is inside quotes is kept.
 
-
-def _block(src: str, opening: str) -> str:
-    """The text from `opening` (which ends in a brace) to the brace closing it.
-
-    Braces inside a quoted string do not count.
+    Good enough for gel.js, not a JavaScript reader: it does not know a
+    regular-expression literal, so one holding a quote, or two slashes in a
+    row, would mislead it. The first test class checks it on a sample.
     """
-    start = src.index(opening)
-    depth = 0
+    out = []
     quote = None
-    i = start
+    i = 0
     while i < len(src):
         char = src[i]
         if quote:
-            if char == "\\":
+            out.append(char)
+            if char == "\\" and i + 1 < len(src):
                 i += 1
-            elif char == quote:
+                out.append(src[i])
+            elif char == quote or (char == "\n" and quote != "`"):
                 quote = None
-        elif char in "\"'":
+        elif char in "\"'`":
             quote = char
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return src[start:i + 1]
+            out.append(char)
+        elif src.startswith("//", i):
+            end = src.find("\n", i)
+            i = len(src) if end == -1 else end
+            continue
+        elif src.startswith("/*", i):
+            end = src.find("*/", i + 2)
+            i = len(src) if end == -1 else end + 2
+            continue
+        else:
+            out.append(char)
         i += 1
-    raise AssertionError(f"no closing brace found for {opening!r}")
+    return "".join(out)
 
 
-def _handle_gmcp_source() -> str:
-    return _block(_source(), "function handleGMCP(raw) {")
+def _code() -> str:
+    return _without_comments(GEL.read_text(encoding="utf-8"))
+
+
+def _function(code: str, opening: str) -> str:
+    """From the line `opening` to the first later line that only closes it.
+
+    `opening` carries its own indent; the closing line is a brace at that
+    indent, with or without a semicolon.
+    """
+    start = code.index(opening)
+    indent = len(opening) - len(opening.lstrip(" "))
+    closing = re.compile(r"^ {%d}\};?[ \t]*$" % indent, re.M).search(code, start)
+    if closing is None:
+        raise AssertionError(f"no closing line found for {opening.strip()!r}")
+    return code[start:closing.end()]
+
+
+def _handle_gmcp() -> str:
+    return _function(_code(), "    function handleGMCP(raw) {")
+
+
+def _on_message() -> str:
+    return _function(_code(), "        ws.onmessage = function (event) {")
+
+
+class TestTheCommentsAreTakenOutAndTheCodeIsKept(TestCase):
+    """Controls for the reader itself."""
+
+    def test_on_a_sample(self):
+        sample = (
+            "/* a header\n   with it's own } and [ */\n"
+            "var a = \"it's // not a comment\"; // it's one, with a } and a [\n"
+            "var b = 'say \"hi\" /* kept */'; /* gone */ var c = 1;\n"
+            "var d = \"a \\\" quote // kept\"; // gone\n"
+            "var e = x.replace(/\\n/g, \"<br>\");\n"
+        )
+        self.assertEqual(
+            _without_comments(sample),
+            "\n"
+            "var a = \"it's // not a comment\"; \n"
+            "var b = 'say \"hi\" /* kept */';  var c = 1;\n"
+            "var d = \"a \\\" quote // kept\"; \n"
+            "var e = x.replace(/\\n/g, \"<br>\");\n",
+        )
+
+    def test_the_file_has_comments_to_take_out(self):
+        src = GEL.read_text(encoding="utf-8")
+        self.assertLess(len(_code()), len(src))
+
+    def test_the_two_functions_are_found_whole(self):
+        body = _handle_gmcp()
+        self.assertTrue(body.startswith("    function handleGMCP(raw) {"))
+        self.assertTrue(body.endswith("\n    }"))
+        self.assertIn("handler(data)", body)
+        self.assertNotIn("new Map", body)
+        handler = _on_message()
+        self.assertTrue(handler.endswith("\n        };"))
+        self.assertIn("instanceof ArrayBuffer", handler)
+        self.assertNotIn("ws.onclose", handler)
 
 
 class TestTheHandlersAreInAMap(TestCase):
-    def test_the_table_is_a_map(self):
-        self.assertEqual(_source().count("var gmcpHandlers = new Map();"), 1)
-
-    def test_the_table_is_assigned_once(self):
-        self.assertEqual(len(re.findall(r"\bgmcpHandlers\s*=[^=]", _source())), 1)
+    def test_the_table_is_a_map_made_once(self):
+        code = _code()
+        self.assertEqual(
+            len(re.findall(rf"\b{_DECLARE} gmcpHandlers = new Map\(\);", code)), 1
+        )
+        self.assertEqual(len(re.findall(r"\bgmcpHandlers\s*=[^=]", code)), 1)
 
     def test_the_table_is_only_made_read_and_filled(self):
-        """Every mention of the table is `new Map()`, `.get(` or `.set(`.
+        """Every use of the table is `new Map()`, `.get(` or `.set(`.
 
         `gmcpHandlers[name]` reaches the names all objects carry, and so does
         a copy of the table made into a plain object.
         """
-        after = re.findall(r"\bgmcpHandlers\b(.{0,14})", _source())
-        self.assertTrue(after)
-        for rest in after:
+        uses = re.findall(r"\bgmcpHandlers\b(?=([\s\S]{0,40}))", _code())
+        self.assertTrue(uses)
+        for rest in uses:
             self.assertIsNotNone(
-                re.match(r" = new Map\(\);|\.get\(|\.set\(", rest),
+                re.match(r" = new Map\(\);|\s*\.(?:get|set)\(", rest),
                 f"the table is used some other way: gmcpHandlers{rest!r}",
             )
 
     def test_both_handlers_are_put_into_it(self):
-        src = _source()
+        code = _code()
         for name in ("Core.Ping", "Core.Goodbye"):
             found = re.findall(
-                r'gmcpHandlers\.set\(\s*"' + re.escape(name) + r'"\s*,', src
+                r"gmcpHandlers\s*\.set\(\s*[\"']" + re.escape(name) + r"[\"']\s*,",
+                code,
             )
             self.assertEqual(len(found), 1, name)
 
 
 class TestANameOffTheWireIsLookedUpInTheMap(TestCase):
-    def test_the_control_finds_the_function(self):
-        body = _handle_gmcp_source()
-        self.assertTrue(body.startswith("function handleGMCP(raw) {"))
-        self.assertTrue(body.endswith("}"))
-        self.assertIn("handler(data)", body)
-        self.assertNotIn("var gmcpHandlers", body)
-
     def test_the_handler_comes_from_the_map_and_nowhere_else(self):
         """One statement sets it, and every term of that statement is a lookup."""
-        body = _handle_gmcp_source()
+        body = _handle_gmcp()
         self.assertEqual(len(re.findall(r"\bhandler\s*=[^=]", body)), 1, body)
         self.assertIsNotNone(
-            re.search(rf"var handler = {_GET}(?:\s*\|\|\s*{_GET})*;", body), body
+            re.search(rf"{_DECLARE} handler = {_GET}(?:\s*\|\|\s*{_GET})*;", body),
+            body,
         )
         self.assertIn("gmcpHandlers.get(pkg)", body)
 
     def test_the_function_indexes_nothing(self):
         """No square bracket at all: `anything[pkg]` is the fault itself."""
-        self.assertNotIn("[", _handle_gmcp_source())
+        self.assertNotIn("[", _handle_gmcp())
+
+    def test_the_name_is_not_used_again_after_the_lookup(self):
+        """So it cannot be handed on to something that looks it up elsewhere."""
+        body = _handle_gmcp()
+        lookup = re.search(rf"{_DECLARE} handler = [^;]*;", body)
+        self.assertIsNotNone(lookup, body)
+        self.assertIsNone(re.search(r"\bpkg\b", body[lookup.end():]), body)
 
     def test_only_a_function_is_called(self):
         """The one use of the handler is a call inside the check that it is one."""
-        body = _handle_gmcp_source()
+        body = _handle_gmcp()
         self.assertEqual(len(re.findall(r"\bhandler\s*[.(\[]", body)), 1, body)
         self.assertIsNotNone(
             re.search(
@@ -130,19 +205,23 @@ class TestANameOffTheWireIsLookedUpInTheMap(TestCase):
 
 
 class TestATextFrameGoesOnlyThroughHandleGMCP(TestCase):
-    def test_the_frame_is_handed_over_and_nothing_else_is_done_with_it(self):
-        """The branch for a TEXT frame holds the one call, and comments."""
-        src = _source()
-        self.assertEqual(len(re.findall(r"\bhandleGMCP\(", src)), 2, "one definition, one call")
-        handler = _block(src, "ws.onmessage = function (event) {")
+    def test_the_function_is_defined_once_and_called_once(self):
+        self.assertEqual(len(re.findall(r"\bhandleGMCP\b", _code())), 2)
+
+    def test_the_text_branch_hands_the_frame_over_and_does_nothing_else(self):
+        handler = _on_message()
         self.assertIsNotNone(
-            re.search(
-                r"\} else \{\s*(?://[^\n]*\n\s*)*handleGMCP\(event\.data\);\s*\}\s*\}$",
-                handler,
-            ),
+            re.search(r"\} else \{\s*handleGMCP\(event\.data\);\s*\}\s*\};$", handler),
             handler,
         )
-        self.assertEqual(
-            handler.count("event.data"), 3,
-            "the frame is tested, decoded, or handed to handleGMCP: nothing else",
-        )
+
+    def test_the_frame_is_used_three_times_and_the_event_no_other_way(self):
+        """Tested, decoded, or handed to handleGMCP."""
+        handler = _on_message()
+        self.assertEqual(handler.count("event.data"), 3, handler)
+        self.assertEqual(len(re.findall(r"\bevent\b", handler)), 4, handler)
+
+    def test_the_socket_has_the_one_message_handler(self):
+        code = _code()
+        self.assertEqual(len(re.findall(r"\bws\.onmessage\s*=", code)), 1)
+        self.assertIsNone(re.search(r"addEventListener\(\s*[\"']message", code))
